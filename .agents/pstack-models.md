@@ -6,8 +6,8 @@ feature, refactoring: opencode-go/deepseek-v4.1-flash
 bug-fix: opencode-go/deepseek-v4.1-flash
 perf-issue: opencode-go/deepseek-v4.1-flash
 hillclimb: opencode-go/deepseek-v4.1-flash
-judgment and prose: claude-agent/sonnet
-arena runners: opencode-go/deepseek-v4.1-flash, claude-agent/sonnet
-arena cross-judge pool: opencode-go/deepseek-v4.1-flash, claude-agent/sonnet
+judgment and prose: opencode-go/glm-5.3-flash
+arena runners: opencode-go/deepseek-v4.1-flash, opencode-go/glm-5.3-flash
+arena cross-judge pool: opencode-go/deepseek-v4.1-flash, opencode-go/glm-5.3-flash
 swarm workers: opencode-go/deepseek-v4.1-flash
-interrogate reviewers: opencode-go/deepseek-v4.1-flash, claude-agent/sonnet
+interrogate reviewers: opencode-go/deepseek-v4.1-flash, opencode-go/glm-5.3-flash
