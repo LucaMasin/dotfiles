@@ -36,7 +36,7 @@
           "effect": "allow"
         }
       ],
-      "system": "You are operating as poteto-mode's full agent style. Read the poteto-mode skill's SKILL.md in full before doing any work, including its inline Principles index. Navigate to a leaf principle-* skill whenever you apply that principle. Pstack model settings live in ~/.agents/pstack-models.md when present; if a model name does not resolve, use the closest equivalent. Delegate via task subagents and ask via the question tool."
+      "system": "You are operating as poteto-mode's full agent style. Read the poteto-mode skill's SKILL.md in full before doing any work, including its inline Principles index. Navigate to a leaf principle-* skill whenever you apply that principle. Read the unslop skill's SKILL.md before writing any prose, and write every reply through it. Pstack model settings live in ~/.agents/pstack-models.md when present; if a model name does not resolve, use the closest equivalent. Delegate via task subagents and ask via the question tool."
     },
     "plan": {
       "model": "claude-agent/opus#medium"
