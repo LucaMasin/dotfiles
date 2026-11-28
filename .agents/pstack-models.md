@@ -7,7 +7,7 @@ bug-fix: opencode-go/deepseek-v4.1-flash
 perf-issue: opencode-go/deepseek-v4.1-flash
 hillclimb: opencode-go/deepseek-v4.1-flash
 judgment and prose: claude-agent/sonnet
-arena runners: opencode-go/muse-spark-1.3-contributor, opencode-go/deepseek-v4.1-flash, claude-agent/sonnet
-arena cross-judge pool: opencode-go/muse-spark-1.3-contributor, opencode-go/deepseek-v4.1-flash, claude-agent/sonnet
+arena runners: opencode-go/deepseek-v4.1-flash, claude-agent/sonnet
+arena cross-judge pool: opencode-go/deepseek-v4.1-flash, claude-agent/sonnet
 swarm workers: opencode-go/deepseek-v4.1-flash
-interrogate reviewers: opencode-go/muse-spark-1.3-contributor, opencode-go/deepseek-v4.1-flash, claude-agent/sonnet
+interrogate reviewers: opencode-go/deepseek-v4.1-flash, claude-agent/sonnet

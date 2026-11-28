@@ -45,10 +45,10 @@
       "model": "claude-agent/sonnet#high"
     },
     "explore": {
-      "model": "opencode-go/muse-spark-1.3-contributor#xhigh"
+      "model": "opencode-go/deepseek-v4.1-flash#high"
     },
     "scout": {
-      "model": "opencode-go/muse-spark-1.3-contributor#xhigh"
+      "model": "opencode-go/deepseek-v4.1-flash#high"
     },
     "implement": {
       "description": "Focused implementation subagent for small well-scoped tasks",
