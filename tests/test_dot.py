@@ -85,6 +85,22 @@ class DotTests(unittest.TestCase):
         self.assertIn("Usage: dot <command>", self.run_dot())
         self.assertIn("unknown command: stow", self.run_dot("stow", success=False))
 
+    def test_shell_config_keeps_local_bins_first_without_duplicates(self):
+        expected = [f"{self.home}/{name}" for name in (".npm-global/bin", ".local/bin", ".bun/bin")]
+        npm, local, bun = expected
+        inherited = f"/usr/bin:{local}/:{local}/:{bun}:{bun}:/bin:{npm}/:{local}"
+        script = 'PATH=$1; for _ in 1 2 3; do . "$2"; printf "%s\\n" "$PATH"; done'
+        for shell in (["bash", "--norc", "--noprofile"], ["zsh", "-f"]):
+            if not shutil.which(shell[0]):
+                continue
+            with self.subTest(shell=shell[0]):
+                result = subprocess.run(
+                    [shutil.which(shell[0]), *shell[1:], "-c", script, shell[0],
+                     inherited, str(self.repo / "shell_config")],
+                    env=self.env, text=True, capture_output=True)
+                self.assertEqual(result.stdout.splitlines(),
+                                 [":".join([*expected, "/usr/bin", "/bin"])] * 3, result.stderr)
+
     def test_apply_creates_link_and_no_git_pull(self):
         self.run_dot("apply", "nvim")
         self.assertEqual(os.readlink(self.home / ".config/nvim"), str(self.repo / ".config/nvim"))

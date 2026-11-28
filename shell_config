@@ -27,22 +27,25 @@ alias dus='du -h --max-depth=1 | sort -hr'
 # Own scripts
 alias tsesh='python3 ~/scripts/tsesh.py'
 
-# Expose programs
-# Check if $HOME/.local/bin/ is not already in the PATH
-if [[ ":$PATH:" != *":$HOME/.local/bin/:"* ]]; then
-    export PATH="$PATH:$HOME/.local/bin/"
-fi
-
-# $HOME/.npm-global/bin/ goes ahead of mise's shims: the mise `pi` shim fails
-# when Argos runs Pi under an isolated HOME, so the npm-installed pi must win.
-if [[ "$PATH" != "$HOME/.npm-global/bin/:"* ]]; then
-    export PATH="$HOME/.npm-global/bin/:$PATH"
-fi
-
-# Check if $HOME/.bun/bin/ is not already in the PATH (bun-linked tools like browser-control)
-if [[ ":$PATH:" != *":$HOME/.bun/bin/:"* ]]; then
-    export PATH="$PATH:$HOME/.bun/bin/"
-fi
+# Expose programs. Local bins go first so local commands (including the dot
+# CLI) win over same-named system binaries such as Graphviz's /usr/bin/dot.
+# Each directory is prepended, so the list runs from lowest to highest priority.
+# .npm-global stays ahead of mise's shims: the mise `pi` shim fails when Argos
+# runs Pi under an isolated HOME, so the npm-installed pi must win.
+for dir in "$HOME/.bun/bin" "$HOME/.local/bin" "$HOME/.npm-global/bin"; do
+    # Remove existing copies first. Repeat because adjacent copies share a colon.
+    PATH=":$PATH:"
+    for entry in "$dir" "$dir/"; do
+        while [[ $PATH == *":$entry:"* ]]; do
+            PATH="${PATH//":$entry:"/:}"
+        done
+    done
+    PATH="${PATH#:}"
+    PATH="${PATH%:}"
+    PATH="$dir${PATH:+:$PATH}"
+done
+unset dir entry
+export PATH
 
 if [[ -n ${ZSH_VERSION:-} ]]; then
     if [[ -x "$HOME/.local/bin/dot" ]]; then

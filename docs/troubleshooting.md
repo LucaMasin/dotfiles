@@ -19,7 +19,7 @@ dot help
 
 Restart your configured shell afterward. If `~/.local/bin/dot` belongs to another program or checkout, inspect and move it yourself before linking.
 
-If Graphviz's `dot` runs instead, inspect `command -v dot` and choose your PATH ordering. Use `~/dotfiles/dot` to address this CLI directly.
+If Graphviz's `dot` runs instead, inspect `command -v dot`. The shared shell config puts `~/.local/bin` ahead of system directories, so check that your shell loads it and that nothing changes PATH afterward. Use `~/dotfiles/dot` to address this CLI directly.
 
 ## Repair selected configs
 

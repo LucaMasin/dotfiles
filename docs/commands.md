@@ -80,7 +80,7 @@ Doctor checks defaults, not every optional config. It checks tool availability, 
 
 `dot unlink` removes only the symlink owned by this checkout. Configs and backups remain unchanged. Both commands accept `--dry-run`.
 
-Another command named `dot`, such as Graphviz, can take precedence on PATH. Doctor reports this conflict. Choose PATH ordering explicitly if you use both.
+The shared shell config puts `~/.npm-global/bin`, `~/.local/bin`, and `~/.bun/bin` first on PATH, in that order. In shells that load it, commands there win over system commands with the same name. Elsewhere, or if PATH changes later, another `dot` such as Graphviz can take precedence. Doctor reports this conflict. Use `/usr/bin/dot` to run a system-installed Graphviz.
 
 ## Completions
 
