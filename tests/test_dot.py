@@ -24,7 +24,7 @@ class DotTests(unittest.TestCase):
             directory.mkdir()
         for name in ("dot", "auto_install.sh", "dotfiles-manifest.conf", "shell_config"):
             shutil.copy2(ROOT / name, self.repo / name)
-        for name in ("scripts/dotfiles.sh", "setup_scripts/setup.sh", "setup_scripts/update.sh", "setup_scripts/upgrade.sh"):
+        for name in ("scripts/dotfiles.sh", "scripts/cleanup.sh", "setup_scripts/setup.sh", "setup_scripts/update.sh", "setup_scripts/upgrade.sh"):
             target = self.repo / name
             target.parent.mkdir(exist_ok=True)
             shutil.copy2(ROOT / name, target)
@@ -229,6 +229,15 @@ class DotTests(unittest.TestCase):
                 self.assertNotIn(prefix, skipped)
 
     def test_raspberrypi_init_configures_systemd_resolved_only_there(self):
+        # Force the "stub not linked yet" branch so the preview is deterministic
+        # on machines that already ran setup.
+        self.mock("readlink", '''
+if [[ ${*: -1} == /etc/resolv.conf ]]; then
+  printf '/run/systemd/resolve/resolv.conf\\n'
+else
+  exec /usr/bin/readlink "$@"
+fi
+''')
         for platform in ("ubuntu", "omarchy", "raspberrypi"):
             with self.subTest(platform=platform):
                 output = self.run_dot("init", "--platform", platform, "--dry-run")
@@ -249,6 +258,30 @@ class DotTests(unittest.TestCase):
         self.assertNotIn("Linking obsidian", narrow)
         for platform in ("ubuntu", "omarchy"):
             self.assertNotIn("Linking obsidian", self.run_dot("init", "--platform", platform, "--dry-run"))
+
+    def test_raspberrypi_init_links_and_enables_cleanup_timer(self):
+        output = self.run_dot("init", "--platform", "raspberrypi", "--dry-run")
+        for config in ("cleanup-service", "cleanup-timer"):
+            self.assertIn(f"Linking {config}", output)
+        self.assertIn("systemctl --user enable --now dotfiles-cleanup.timer", output)
+
+        narrow = self.run_dot("init", "--platform", "raspberrypi", "--dry-run", "--configs", "zsh")
+        self.assertIn("Linking cleanup-timer", narrow)
+        self.assertNotIn("Linking obsidian", narrow)
+
+        for platform in ("ubuntu", "omarchy"):
+            other = self.run_dot("init", "--platform", platform, "--dry-run")
+            self.assertNotIn("cleanup-timer", other)
+            self.assertNotIn("dotfiles-cleanup", other)
+
+    def test_cleanup_units_are_weekly_and_persistent(self):
+        units = ROOT / ".config/systemd/user"
+        timer = (units / "dotfiles-cleanup.timer").read_text()
+        service = (units / "dotfiles-cleanup.service").read_text()
+        self.assertIn("OnCalendar=Sun *-*-* 04:00:00", timer)
+        self.assertIn("Persistent=true", timer)
+        self.assertIn("RandomizedDelaySec=1h", timer)
+        self.assertIn("ExecStart=%h/.local/bin/dot cleanup", service)
 
     def test_obsidian_appimage_installer_downloads_pinned_arm64_asset(self):
         self.mock("curl", '''
@@ -476,6 +509,40 @@ fi''')
         self.env["EDITOR"] = "editor --wait"
         self.run_dot("edit")
         self.assertEqual((self.home / "editor-args").read_text(), f"--wait\n{self.repo}\n")
+
+    def test_cleanup_dry_run_prints_commands_without_running_them(self):
+        for tool in ("uv", "go", "npm", "pnpm", "pip"):
+            self.mock(tool, 'printf "%s\\n" "$*" >> "$HOME/cleanup-calls"')
+        output = self.run_dot("cleanup", "--dry-run")
+        for command in ("uv cache prune", "go clean -cache", "npm cache clean --force",
+                        "pnpm store prune", "pip cache purge", "sudo -n apt-get clean"):
+            self.assertIn(f"dry-run: {command}", output)
+        self.assertFalse((self.home / "cleanup-calls").exists())
+        self.assertEqual(self.snapshot(self.home), {})
+
+    def test_cleanup_prunes_caches_and_apt_when_sudo_is_passwordless(self):
+        for tool in ("uv", "go", "npm", "pnpm", "pip"):
+            self.mock(tool, 'printf "%s\\n" "$*" >> "$HOME/cleanup-calls"')
+        self.mock("sudo", 'printf "%s\\n" "$*" >> "$HOME/cleanup-calls"')
+        output = self.run_dot("cleanup")
+        self.assertIn("Cleanup complete", output)
+        self.assertEqual((self.home / "cleanup-calls").read_text().splitlines(), [
+            "cache prune",
+            "clean -cache",
+            "cache clean --force",
+            "store prune",
+            "cache purge",
+            "-n true",
+            "-n apt-get clean",
+        ])
+
+    def test_cleanup_skips_apt_without_passwordless_sudo(self):
+        for tool in ("uv", "go", "npm", "pnpm", "pip"):
+            self.mock(tool, 'printf "%s\\n" "$*" >> "$HOME/cleanup-calls"')
+        self.mock("sudo", "exit 1")
+        output = self.run_dot("cleanup")
+        self.assertIn("passwordless sudo unavailable; skipping", output)
+        self.assertNotIn("-n apt-get clean", (self.home / "cleanup-calls").read_text())
 
     def test_bash_completion_returns_config_names(self):
         self.run_dot("link")

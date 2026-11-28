@@ -1,0 +1,13 @@
+[Unit]
+Description=Prune regenerable caches (dotfiles cleanup)
+Documentation=https://github.com/LucaMasin/dotfiles
+ConditionPathExists=%h/.local/bin/dot
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.npm-global/bin:%h/.local/bin:%h/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=%h/.local/bin/dot cleanup
+SyslogIdentifier=dotfiles-cleanup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min

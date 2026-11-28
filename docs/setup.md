@@ -78,6 +78,8 @@ Setup uses apt and the GitHub CLI and NodeSource repositories. It builds Neovim 
 
 Obsidian has no ARM64 `.deb` or Flatpak, so setup downloads the pinned ARM64 AppImage (`Obsidian-<version>-arm64.AppImage` from the [official GitHub releases](https://github.com/obsidianmd/obsidian-releases)) into `~/Applications`. The version matches the pin in the repo launcher `.local/bin/obsidian`, which the `obsidian-bin` config links together with the `obsidian-desktop` menu entry and the `obsidian-icon` picture. These three configs join the default selection on Raspberry Pi only; `dot apply` selects them explicitly otherwise.
 
+Setup also links the `cleanup-service` and `cleanup-timer` user units (even for an explicit `--configs` selection), enables `dotfiles-cleanup.timer`, and enables systemd lingering. The timer prunes regenerable caches every Sunday at 04:00 with up to one hour of randomized delay, catches up after downtime, and keeps running while you are logged out. Run the same cleanup on demand with `dot cleanup`; see [Cleanup](commands.md#cleanup).
+
 Setup also installs and enables `systemd-resolved` and links `/etc/resolv.conf` to its stub. Without a resolver daemon, Tailscale and NetworkManager fight over `/etc/resolv.conf` and DNS eventually breaks (see [Fix DNS failing on Raspberry Pi OS](troubleshooting.md#fix-dns-failing-on-raspberry-pi-os)). A drop-in turns off resolved's mDNS and LLMNR so avahi keeps mDNS. On a machine that still has the old layout, the first `dot init` restarts NetworkManager and `tailscaled`, which drops Tailscale SSH sessions; run it from the local console, or over SSH to the LAN IP inside `tmux`.
 
 ## AI coding tools

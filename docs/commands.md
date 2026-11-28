@@ -70,6 +70,25 @@ A dry-run does not fetch incoming commits. Its config preview describes the curr
 
 Doctor checks defaults, not every optional config. It checks tool availability, not tool versions or package-manager ownership.
 
+## Cleanup
+
+```bash
+dot cleanup --dry-run
+dot cleanup
+```
+
+`dot cleanup` prunes regenerable caches: `uv cache prune`, `go clean -cache`, `npm cache clean --force`, `pnpm store prune`, `pip cache purge`, and `apt-get clean`. It never removes project files or installed tools; caches are rebuilt or re-downloaded on demand. The apt step runs only when passwordless sudo is available and is skipped otherwise. A failed cache command is reported, the remaining steps still run, and the command exits nonzero.
+
+On Raspberry Pi OS, `dot init` links the `dotfiles-cleanup.service` and `dotfiles-cleanup.timer` user units, enables the timer, and enables systemd lingering so it runs while logged out. The timer runs Sundays at 04:00 with up to one hour of randomized delay and catches up after downtime. On other machines, opt in with:
+
+```bash
+dot apply cleanup-service cleanup-timer
+systemctl --user enable --now dotfiles-cleanup.timer
+loginctl enable-linger "$USER"
+```
+
+Inspect the schedule with `systemctl --user list-timers dotfiles-cleanup.timer` and past runs with `journalctl --user-unit dotfiles-cleanup.service`.
+
 ## Edit
 
 `dot edit` opens the repo in `$EDITOR`, defaulting to `nvim`. Whitespace-separated editor arguments are supported, such as `EDITOR='code --wait'`. Shell expressions and quoted executable paths are not evaluated.

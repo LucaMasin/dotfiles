@@ -71,3 +71,16 @@ dot init
 ```
 
 Tools still use their existing platform installers. Brew does not install or take ownership of anything in this implementation.
+
+## Reclaim disk space
+
+Find what is using the SD card, then prune regenerable caches:
+
+```bash
+df -h /
+sudo du -xhd1 ~ | sort -h
+dot cleanup --dry-run
+dot cleanup
+```
+
+`dot cleanup` removes package and build caches only, never project files or installed tools. Raspberry Pi setup enables the same cleanup weekly through `dotfiles-cleanup.timer`; see [Cleanup](commands.md#cleanup). `/var/swap` is a swap file rather than a cache; resize it deliberately with `dphys-swapfile` instead of deleting it.

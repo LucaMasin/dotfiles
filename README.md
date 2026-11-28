@@ -25,6 +25,7 @@ dot apply nvim tmux         # Apply selected configs
 dot apply --dry-run         # Preview without changes
 dot list                   # List available configs
 dot doctor                 # Diagnose setup problems
+dot cleanup                # Prune package and build caches (weekly timer on Raspberry Pi)
 dot edit                   # Open this repo in your editor
 ```
 

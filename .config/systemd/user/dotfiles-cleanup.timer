@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly dotfiles cache cleanup
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00
+Persistent=true
+RandomizedDelaySec=1h
+Unit=dotfiles-cleanup.service
+
+[Install]
+WantedBy=timers.target

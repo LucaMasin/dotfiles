@@ -21,6 +21,7 @@ Commands:
   apply         Apply local configs, without pulling or installing system packages.
   list          List available configs and their enabled state.
   doctor        Check default configs, tools, and command availability (read-only).
+  cleanup       Prune regenerable package and build caches.
   edit          Open the repo in $EDITOR (default: nvim).
   link          Install ~/.local/bin/dot, without replacing another command.
   unlink        Remove only this repo's ~/.local/bin/dot symlink.
@@ -36,6 +37,7 @@ Examples:
   dot apply nvim tmux
   dot apply all --dry-run
   dot doctor
+  dot cleanup --dry-run
 
 Default configs: zsh nvim tmux herdr scripts agents opencode starship.
 Applying tmux also installs TPM and its plugins.
@@ -98,7 +100,7 @@ completions() {
 _dot_complete() {
   local current="${COMP_WORDS[COMP_CWORD]}" command="${COMP_WORDS[1]:-}" words
   if ((COMP_CWORD == 1)); then
-    words='init update upgrade apply list doctor edit link unlink completions help'
+    words='init update upgrade apply list doctor cleanup edit link unlink completions help'
   elif [[ ${COMP_WORDS[COMP_CWORD-1]} == --platform ]]; then
     words='ubuntu omarchy raspberrypi'
   elif [[ ${COMP_WORDS[COMP_CWORD-1]} == --desktop ]]; then
@@ -109,6 +111,7 @@ _dot_complete() {
       update) words="all $(dot list --names) --dry-run --skip-pull --configs --help" ;;
       upgrade) words='opencode pi claude herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help' ;;
       init) words='--dry-run --platform --desktop --configs --skip-packages --help' ;;
+      cleanup) words='--dry-run --help' ;;
       link|unlink) words='--dry-run --help' ;;
       completions) words='zsh bash --help' ;;
       list) words='--names --help' ;;
@@ -124,7 +127,7 @@ EOF
       cat <<'EOF'
 _dot_complete() {
   local -a commands configs
-  commands=(init update upgrade apply list doctor edit link unlink completions help)
+  commands=(init update upgrade apply list doctor cleanup edit link unlink completions help)
   if ((CURRENT == 2)); then
     compadd -- $commands
   elif [[ ${words[CURRENT-1]} == --platform ]]; then
@@ -141,6 +144,7 @@ _dot_complete() {
         ;;
       upgrade) compadd -- opencode pi claude herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help ;;
       init) compadd -- --dry-run --platform --desktop --configs --skip-packages --help ;;
+      cleanup) compadd -- --dry-run --help ;;
       link|unlink) compadd -- --dry-run --help ;;
       completions) compadd -- zsh bash --help ;;
       list) compadd -- --names --help ;;
@@ -164,6 +168,7 @@ main() {
       case "$command" in
         init) "$DOTFILES_DIR/setup_scripts/setup.sh" --help ;;
         upgrade) "$DOTFILES_DIR/setup_scripts/upgrade.sh" --help ;;
+        cleanup) "$DOTFILES_DIR/scripts/cleanup.sh" --help ;;
         apply|update) printf 'Usage: dot %s [config...|all] [--dry-run]%s\n' "$command" "$(if [[ $command == apply ]]; then printf ' [--force-disabled]'; else printf ' [--skip-pull] [--configs comma-list]'; fi)" ;;
         *) usage ;;
       esac
@@ -233,6 +238,9 @@ main() {
     doctor)
       (($# == 0)) || die 'doctor does not accept arguments'
       doctor
+      ;;
+    cleanup)
+      exec "$DOTFILES_DIR/scripts/cleanup.sh" "$@"
       ;;
     edit)
       (($# == 0)) || die 'edit does not accept arguments'

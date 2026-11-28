@@ -19,6 +19,9 @@ DEFAULT_SETUP_CONFIGS=(zsh nvim tmux herdr scripts agents opencode opencode-comm
 # executes this exact filename, so bump it together with .local/bin/obsidian.
 OBSIDIAN_VERSION="1.14.4"
 OBSIDIAN_CONFIGS=(obsidian-bin obsidian-desktop obsidian-icon)
+# Weekly cache cleanup units; added on Raspberry Pi regardless of the rest of
+# the selection because a full SD card breaks the whole machine.
+CLEANUP_CONFIGS=(cleanup-service cleanup-timer)
 
 UBUNTU_PACKAGES=(
   zsh
@@ -676,8 +679,12 @@ install_obsidian_appimage() {
 
 # Raspberry Pi's default config selection adds the Obsidian AppImage
 # launcher, menu entry, and icon; an explicit --configs selection wins.
+# The cache cleanup units are added on Raspberry Pi even for an explicit
+# selection, because the timer is machine maintenance rather than a desktop
+# preference.
 add_platform_configs() {
   local -n configs_ref=$1
+  local config
 
   if ((${#configs_ref[@]} == 0)); then
     configs_ref=("${DEFAULT_SETUP_CONFIGS[@]}")
@@ -685,6 +692,13 @@ add_platform_configs() {
       configs_ref+=("${OBSIDIAN_CONFIGS[@]}")
     fi
   fi
+
+  [[ $PLATFORM == raspberrypi && ${configs_ref[0]:-} != all ]] || return 0
+  for config in "${CLEANUP_CONFIGS[@]}"; do
+    if [[ " ${configs_ref[*]} " != *" $config "* ]]; then
+      configs_ref+=("$config")
+    fi
+  done
 }
 
 # Raspberry Pi OS has no resolver daemon, so tailscaled falls back to owning
@@ -789,6 +803,42 @@ configure_login_shell() {
   printf 'Setting login shell to %s for %s\n' "$zsh_path" "$user"
   if ! run chsh -s "$zsh_path"; then
     printf 'warning: could not change login shell automatically; run: chsh -s %s\n' "$zsh_path" >&2
+  fi
+}
+
+configure_cleanup_timer() {
+  local timer=dotfiles-cleanup.timer
+  local target="$HOME/.config/systemd/user/$timer"
+  local user linger
+
+  [[ $PLATFORM == raspberrypi ]] || return 0
+  command -v systemctl >/dev/null 2>&1 || return 0
+
+  if [[ $DRY_RUN == false && ! -e $target && ! -L $target ]]; then
+    printf 'warning: %s is not linked; skipping cache cleanup timer\n' "$timer" >&2
+    return 0
+  fi
+
+  printf 'Enabling weekly cache cleanup timer\n'
+  if [[ $DRY_RUN == true ]]; then
+    printf 'dry-run: systemctl --user enable --now %s\n' "$timer"
+  elif ! systemctl --user enable --now "$timer"; then
+    printf 'warning: could not enable %s; run systemctl --user enable --now %s manually\n' "$timer" "$timer" >&2
+    return 0
+  fi
+
+  command -v loginctl >/dev/null 2>&1 || return 0
+  user="$(id -un)"
+  linger="$(loginctl show-user "$user" -p Linger 2>/dev/null || true)"
+  if [[ $linger == Linger=yes ]]; then
+    return 0
+  fi
+
+  printf 'Enabling systemd lingering for %s\n' "$user"
+  if [[ $DRY_RUN == true ]]; then
+    printf 'dry-run: sudo loginctl enable-linger %s\n' "$user"
+  elif ! sudo loginctl enable-linger "$user"; then
+    printf 'warning: could not enable lingering; %s runs only while %s is logged in\n' "$timer" "$user" >&2
   fi
 }
 
@@ -1006,6 +1056,10 @@ main() {
   esac
 
   apply_configs
+
+  if [[ $PLATFORM == raspberrypi ]]; then
+    configure_cleanup_timer
+  fi
 
   if [[ $PLATFORM == omarchy ]]; then
     configure_omarchy_zsh_shell
