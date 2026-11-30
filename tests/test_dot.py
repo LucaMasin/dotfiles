@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import pwd
 import shutil
 import subprocess
 import tempfile
@@ -8,6 +9,10 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def id_user():
+    return pwd.getpwuid(os.getuid()).pw_name
 
 
 class DotTests(unittest.TestCase):
@@ -54,9 +59,12 @@ class DotTests(unittest.TestCase):
         path.chmod(0o755)
         return path
 
+    def run_dot_result(self, *args, executable=None):
+        return subprocess.run([str(executable or self.repo / "dot"), *args],
+                              env=self.env, cwd=self.base, text=True, capture_output=True)
+
     def run_dot(self, *args, success=True, executable=None):
-        result = subprocess.run([str(executable or self.repo / "dot"), *args],
-                                env=self.env, cwd=self.base, text=True, capture_output=True)
+        result = self.run_dot_result(*args, executable=executable)
         if success:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         else:
@@ -576,10 +584,91 @@ fi''')
         self.assertIn("nvim", result.stdout.splitlines())
 
     def test_init_config_only_installs_global_command(self):
+        self.mock("zsh", "exit 0")
+        self.mock("sudo", 'printf "%s\\n" "$*" >> "$HOME/sudo-calls"')
         self.run_dot("init", "--platform", "ubuntu", "--configs", "nvim", "--skip-packages")
         self.assertEqual(os.readlink(self.home / ".local/bin/dot"), str(self.repo / "dot"))
         self.assertEqual(os.readlink(self.home / ".config/nvim"), str(self.repo / ".config/nvim"))
-        self.assertFalse((self.home / "sudo-calls").exists())
+        self.assertEqual((self.home / "sudo-calls").read_text().splitlines(),
+                         [f"chsh -s {self.bin}/zsh {id_user()}"])
+
+    def test_login_shell_change_uses_sudo_chsh(self):
+        self.mock("zsh", "exit 0")
+        self.mock("sudo", 'printf "%s\\n" "$*" >> "$HOME/sudo-calls"')
+        self.run_dot("init", "--platform", "ubuntu", "--configs", "nvim", "--skip-packages")
+        self.assertEqual((self.home / "sudo-calls").read_text().splitlines(),
+                         [f"chsh -s {self.bin}/zsh {id_user()}"])
+        self.assertFalse((self.home / "chsh-calls").exists())
+
+    def test_failed_login_shell_change_is_reported_but_dot_is_linked(self):
+        self.mock("zsh", "exit 0")
+        self.mock("sudo", 'printf "%s\\n" "$*" >> "$HOME/sudo-calls"; exit 1')
+        result = self.run_dot_result("init", "--platform", "ubuntu", "--configs", "nvim", "--skip-packages")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 3, output)
+        self.assertIn(f"warning: could not change login shell automatically; "
+                      f"run: sudo chsh -s {self.bin}/zsh {id_user()}", output)
+        self.assertIn("- set login shell to zsh", output)
+        self.assertIn("rerun: dot init", output)
+        self.assertEqual(os.readlink(self.home / ".local/bin/dot"), str(self.repo / "dot"))
+
+    def test_browser_control_clone_failure_still_configures_and_links(self):
+        self.mock_setup_tools(clone_exit=1)
+        result = self.run_dot_result("init", "--platform", "ubuntu", "--configs", "nvim")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 3, output)
+        self.assertEqual(os.readlink(self.home / ".local/bin/dot"), str(self.repo / "dot"))
+        self.assertEqual(os.readlink(self.home / ".config/nvim"), str(self.repo / ".config/nvim"))
+        self.assertIn("install browser-control failed", output)
+        self.assertIn("- install browser-control", output)
+        self.assertIn("rerun: dot init", output)
+        self.assertIn(f"chsh -s {self.bin}/zsh {id_user()}", (self.home / "sudo-calls").read_text())
+        self.assertIn("https://github.com/anomalyco/browser-control.git",
+                      (self.home / "git-calls").read_text())
+        self.assertNotIn("repo clone anomalyco/browser-control", (self.home / "gh-calls").read_text())
+        self.assertFalse((self.home / "pnpm-calls").exists())
+        self.assertIn("gh auth login", output)
+        self.assertIn("sudo tailscale up --ssh", output)
+
+    def test_optional_step_stops_at_first_failed_subcommand(self):
+        self.mock_setup_tools(pnpm_install_exit=1)
+        result = self.run_dot_result("init", "--platform", "ubuntu", "--configs", "nvim")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 3, output)
+        self.assertEqual((self.home / "pnpm-calls").read_text().splitlines(), ["install"])
+        self.assertIn("- install browser-control", output)
+        self.assertEqual(os.readlink(self.home / ".config/nvim"), str(self.repo / ".config/nvim"))
+
+    def test_browser_control_clone_does_not_use_gh(self):
+        self.mock("gh", 'printf "%s\\n" "$*" >> "$HOME/gh-calls"; exit 4')
+        self.mock("pnpm", 'printf "%s\\n" "$*" >> "$HOME/pnpm-calls"')
+        self.mock("bun", '''
+printf "%s\\n" "$*" >> "$HOME/bun-calls"
+if [[ "$1" == link ]]; then
+  mkdir -p "$HOME/.bun/bin"
+  printf '#!/bin/sh\\n' > "$HOME/.bun/bin/browser-control"
+  chmod +x "$HOME/.bun/bin/browser-control"
+fi''')
+        self.mock("git", '''
+printf "%s\\n" "$*" >> "$HOME/git-calls"
+if [[ "$1" == clone ]]; then mkdir -p "${@: -1}"; fi''')
+        script = f"source '{self.repo}/setup_scripts/setup.sh'\ninstall_browser_control\n"
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertEqual((self.home / "git-calls").read_text().splitlines(),
+                         [f"clone https://github.com/anomalyco/browser-control.git "
+                          f"{self.home}/repos/browser-control"])
+        self.assertFalse((self.home / "gh-calls").exists())
+        self.assertEqual((self.home / "pnpm-calls").read_text().splitlines(), ["install", "build"])
+        self.assertEqual((self.home / "bun-calls").read_text().splitlines(), ["link"])
+
+    def test_run_shell_reports_failed_pipeline(self):
+        script = f"source '{self.repo}/setup_scripts/setup.sh'\nrun_shell 'pipeline' 'false | true'\n"
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_source_block_temp_is_removed_after_failed_write(self):
         self.mock("mv", "exit 1")
@@ -612,6 +701,42 @@ exit 0
         self.mock("sudo", 'if [[ "$1" == tee ]]; then cat >/dev/null; fi')
         self.mock("omarchy", "exit 0")
         self.mock("git", 'if [[ "$1" == ls-remote ]]; then printf "abc\\trefs/tags/v0.11.0\\n"; fi')
+
+    def mock_setup_tools(self, clone_exit=0, pnpm_install_exit=0):
+        """Mock every Ubuntu tool install for a non-dry-run `dot init`."""
+        for tool in ("zsh", "starship", "zoxide", "uv", "yazi", "cargo", "tokei",
+                     "poetry", "herdr", "make", "cmake", "pipx", "pnpm", "bun", "go"):
+            self.mock(tool, "exit 0")
+        # Logged-in Tailscale is not assumed; the summary must point this out.
+        self.mock("tailscale", 'printf "%s\\n" "$*" >> "$HOME/tailscale-calls"; exit 1')
+        self.mock("curl", '''
+out=""
+while (($#)); do
+  if [[ $1 == -o ]]; then
+    out=$2
+    shift 2
+    continue
+  fi
+  shift
+done
+[[ -z $out ]] || printf '#!/bin/sh\\n' > "$out"
+''')
+        self.mock("wget", "exit 0")
+        self.mock("gpg", "cat")
+        self.mock("dpkg", "printf 'amd64\\n'")
+        self.mock("sudo", 'printf "%s\\n" "$*" >> "$HOME/sudo-calls"; if [[ "$1" == tee ]]; then cat >/dev/null; fi')
+        self.mock("gh", 'printf "%s\\n" "$*" >> "$HOME/gh-calls"; if [[ "$1 $2" == "auth status" ]]; then exit 1; fi')
+        self.mock("git", f'''
+if [[ "$1" == ls-remote ]]; then printf "abc\\trefs/tags/v0.11.0\\n"; exit 0; fi
+printf "%s\\n" "$*" >> "$HOME/git-calls"
+if [[ "$1" == clone ]]; then
+  mkdir -p "${{@: -1}}"
+  if [[ $2 == "https://github.com/anomalyco/browser-control.git" ]]; then exit {clone_exit}; fi
+fi''')
+        self.mock("pnpm", f'''
+printf "%s\\n" "$*" >> "$HOME/pnpm-calls"
+if [[ "$1" == install ]]; then exit {pnpm_install_exit}; fi''')
+        self.env["DOTFILES_SYSTEMD_DIR"] = str(self.base)
 
     def test_ai_tools_install_on_all_platforms_with_user_owned_prefix(self):
         self.mock_platform_install_tools()
