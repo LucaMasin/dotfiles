@@ -160,7 +160,7 @@ EOF
 }
 
 main() {
-  local command="${1:-help}" dry_run=false skip_pull=false arg raw
+  local command="${1:-help}" dry_run=false skip_pull=false arg raw setup_status=0
   local args=() configs=() selected=false
   (($# == 0)) || shift
   for arg in "$@"; do
@@ -185,8 +185,14 @@ main() {
       for arg in "$@"; do
         [[ $arg != --dry-run ]] || dry_run=true
       done
-      "$DOTFILES_DIR/setup_scripts/setup.sh" "$@"
+      # 3 means third-party tool steps failed but configs and the login shell
+      # were still attempted; link the command anyway, then keep the status.
+      "$DOTFILES_DIR/setup_scripts/setup.sh" "$@" || setup_status=$?
+      if ((setup_status != 0 && setup_status != 3)); then
+        return "$setup_status"
+      fi
       link_command "$dry_run"
+      return "$setup_status"
       ;;
     upgrade)
       exec "$DOTFILES_DIR/setup_scripts/upgrade.sh" "$@"

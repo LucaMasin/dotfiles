@@ -16,6 +16,8 @@ curl -fsSL https://raw.githubusercontent.com/LucaMasin/dotfiles/main/auto_instal
 
 A bootstrap dry-run prints the clone and setup actions without fetching the repo or installing Git. Use `./dot init --dry-run` inside an existing clone for a detailed setup preview.
 
+Third-party tool installers run as isolated best-effort steps. A failed one is listed in the final summary and `setup.sh` exits with status 3, after applying configs, attempting the zsh login shell change, and (through `dot init`) linking `~/.local/bin/dot`. Fix the reported step and rerun `dot init`. Platform package installation and config application stay fatal, so a failure there stops setup before the summary. The summary also points out manual follow-ups, such as `gh auth login` for heimdall and `sudo tailscale up --ssh` when Tailscale is not logged in.
+
 ## Use an existing clone
 
 ```bash
@@ -24,7 +26,7 @@ cd ~/dotfiles
 ./dot init
 ```
 
-Restart your shell after setup. `dot init` creates `~/.local/bin/dot`; the shared shell config adds that directory to PATH and loads completions. `dot init` also sets zsh as your login shell with `chsh` (you may be prompted for a password); log out and back in for it to take effect.
+Restart your shell after setup. `dot init` creates `~/.local/bin/dot`; the shared shell config adds that directory to PATH and loads completions. `dot init` also sets zsh as your login shell with `sudo chsh` (sudo prompts on the terminal, so this also works under `curl | bash`); log out and back in for it to take effect.
 
 Use `--platform ubuntu`, `--platform omarchy`, or `--platform raspberrypi` only when detection needs an override.
 
@@ -127,7 +129,7 @@ tailscale status
 tailscale ip -4
 ```
 
-Approve the printed login URL in the browser. If it expires, run `sudo tailscale up --ssh` again. `dot doctor` checks for `tailscale`; upgrade it with the system package manager, not `dot upgrade`.
+Approve the printed login URL in the browser. If it expires, run `sudo tailscale up --ssh` again. The final setup summary reminds you when Tailscale is installed but still logged out. `dot doctor` checks for `tailscale`; upgrade it with the system package manager, not `dot upgrade`.
 
 The `--ssh` flag advertises Tailscale SSH on the node. Access itself is granted in the admin console under Access controls (tailnet policy); then connect from another tailnet node with `tailscale ssh <user>@<host>`.
 
@@ -148,7 +150,7 @@ Use the interactive prompts (GitHub.com, HTTPS, browser login). Credentials stay
 
 Setup clones `LucaMasin/heimdall` into `~/repos/heimdall` with `gh`, builds it with `make build-all`, and runs the repo's `scripts/install-local.sh agent`, which installs `/usr/local/bin/heimdall` and the `heimdall-agent` systemd unit with sudo. Requirements:
 
-- `gh auth login` must have been done first, because the repo is private. Without it, setup prints a warning and skips heimdall; rerun `dot init` after authenticating.
+- `gh auth login` must have been done first, because the repo is private. Without it, setup prints a warning and skips heimdall, and the final summary repeats the follow-up; rerun `dot init` after authenticating.
 - `go` and `make` come from the platform packages. The repo's `go.mod` may need a newer Go than the package provides; Go downloads the required toolchain on first build, which needs network access.
 - On Windows, `dot init --heimdall` installs the agent as a service instead; see [windows.md](windows.md#heimdall-agent).
 - The agent only reports once the machine is logged into Tailscale (`sudo tailscale up --ssh`) and can reach `http://heimdall`. Until then the unit retries and logs failures at most once a minute.
@@ -175,7 +177,7 @@ browser-control execute 'return page.url()'
 
 The launcher unsets `DBUS_SESSION_BUS_ADDRESS`: on some hosts Chromium's network stack stalls on every request, loopback included, when it inherits the desktop session bus, and the automation profile needs no portals. It also auto-detects `WAYLAND_DISPLAY` so it can start from a plain login shell. If a Playwright browser build is preferred, install it in an environment with Playwright (`python -m playwright install chromium`).
 
-Setup builds browser-control in `~/repos/browser-control` and exposes it through `bun link`. `dot upgrade browser-control` updates it, or do it manually:
+Setup builds browser-control in `~/repos/browser-control` and exposes it through `bun link`. The repo is public and is cloned over HTTPS, so `gh` authentication is not required. `dot upgrade browser-control` updates it, or do it manually:
 
 ```bash
 git -C ~/repos/browser-control pull --ff-only

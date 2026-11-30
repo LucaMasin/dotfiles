@@ -22,6 +22,10 @@ OBSIDIAN_CONFIGS=(obsidian-bin obsidian-desktop obsidian-icon)
 # Weekly cache cleanup units; added on Raspberry Pi regardless of the rest of
 # the selection because a full SD card breaks the whole machine.
 CLEANUP_CONFIGS=(cleanup-service cleanup-timer)
+# Third-party tool installs are best effort: failures are reported at the end
+# and make setup exit with this status so `dot init` still links the command.
+FAILED_STEPS=()
+PARTIAL_SETUP_STATUS=3
 
 UBUNTU_PACKAGES=(
   zsh
@@ -148,7 +152,31 @@ run_shell() {
   if [[ $DRY_RUN == true ]]; then
     printf 'dry-run: %s\n' "$description"
   else
-    bash -c "$command"
+    # A fresh bash does not inherit pipefail, and the installers routinely
+    # pipe downloads into sh: without it a failed download exits 0.
+    bash -o pipefail -c "$command"
+  fi
+}
+
+# Runs one best-effort tool step in a subshell with errexit, so a failure
+# stops that step (even mid-pipeline) without stopping setup. Errexit is
+# explicitly disabled around the call because bash ignores it inside
+# functions invoked from an `if`, `||`, or `&&` list.
+optional_step() {
+  local name="$1" status
+  shift
+
+  set +e
+  (
+    set -e
+    "$@"
+  )
+  status=$?
+  set -e
+
+  if ((status != 0)); then
+    FAILED_STEPS+=("$name")
+    printf 'warning: %s failed; continuing setup\n' "$name" >&2
   fi
 }
 
@@ -275,7 +303,7 @@ install_ubuntu_packages() {
   run sudo apt update
   run sudo apt install -y "${packages[@]}"
 
-  install_neovim_from_source
+  optional_step 'install Neovim from source' install_neovim_from_source
   install_user_tools
 }
 
@@ -328,44 +356,44 @@ latest_neovim_tag() {
 
 install_user_tools() {
   if ! command -v starship >/dev/null 2>&1; then
-    run_shell 'install Starship' 'curl -sS https://starship.rs/install.sh | sh -s -- -y'
+    optional_step 'install Starship' run_shell 'install Starship' 'curl -sS https://starship.rs/install.sh | sh -s -- -y'
   else
     printf 'Starship already installed\n'
   fi
 
   if ! command -v zoxide >/dev/null 2>&1; then
-    run_shell 'install zoxide' 'curl -sSfL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | sh'
+    optional_step 'install zoxide' run_shell 'install zoxide' 'curl -sSfL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | sh'
   else
     printf 'zoxide already installed\n'
   fi
 
   if ! command -v uv >/dev/null 2>&1; then
-    run_shell 'install uv' 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+    optional_step 'install uv' run_shell 'install uv' 'curl -LsSf https://astral.sh/uv/install.sh | sh'
   else
     printf 'uv already installed\n'
   fi
 
-  install_yazi_from_snap
-  install_obsidian_from_snap
+  optional_step 'install yazi' install_yazi_from_snap
+  optional_step 'install obsidian' install_obsidian_from_snap
 
   if ! command -v cargo >/dev/null 2>&1; then
-    run_shell 'install Rust toolchain' 'curl --proto "=https" --tlsv1.3 https://sh.rustup.rs -sSf | sh -s -- -y'
+    optional_step 'install Rust toolchain' run_shell 'install Rust toolchain' 'curl --proto "=https" --tlsv1.3 https://sh.rustup.rs -sSf | sh -s -- -y'
   else
     printf 'Rust toolchain already installed\n'
   fi
 
-  install_cargo_tool tokei tokei
+  optional_step 'install tokei' install_cargo_tool tokei tokei
 
   if command -v pipx >/dev/null 2>&1 && ! command -v poetry >/dev/null 2>&1; then
-    run pipx install poetry
+    optional_step 'install poetry' run pipx install poetry
   fi
 
   install_ai_tools
-  install_browser_control
-  install_herdr
-  install_tailscale
-  enable_tailscaled
-  install_heimdall
+  optional_step 'install browser-control' install_browser_control
+  optional_step 'install Herdr' install_herdr
+  optional_step 'install Tailscale' install_tailscale
+  optional_step 'enable tailscaled' enable_tailscaled
+  optional_step 'install heimdall' install_heimdall
 }
 
 install_yazi_from_snap() {
@@ -412,9 +440,9 @@ install_cargo_tool() {
 }
 
 install_ai_tools() {
-  install_npm_tool opencode @opencode/cli --allow-scripts=@opencode/cli
-  install_npm_tool pi @earendil-works/pi-coding-agent --ignore-scripts
-  install_npm_tool claude @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
+  optional_step 'install OpenCode' install_npm_tool opencode @opencode/cli --allow-scripts=@opencode/cli
+  optional_step 'install Pi' install_npm_tool pi @earendil-works/pi-coding-agent --ignore-scripts
+  optional_step 'install Claude Code' install_npm_tool claude @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
 }
 
 install_npm_tool() {
@@ -518,11 +546,7 @@ install_browser_control() {
   local repo_dir="$HOME/repos/browser-control"
   run mkdir -p -- "$HOME/repos"
   if [[ ! -d $repo_dir/.git ]]; then
-    if command -v gh >/dev/null 2>&1; then
-      run_shell 'clone browser-control repo' "gh repo clone anomalyco/browser-control '$repo_dir'"
-    else
-      run_shell 'clone browser-control repo' "git clone https://github.com/anomalyco/browser-control.git '$repo_dir'"
-    fi
+    run_shell 'clone browser-control repo' "git clone https://github.com/anomalyco/browser-control.git '$repo_dir'"
   else
     run_shell 'update browser-control repo' "git -C '$repo_dir' pull --ff-only"
   fi
@@ -633,12 +657,12 @@ install_omarchy_packages() {
 
   printf 'Installing Omarchy packages\n'
   run omarchy pkg add "${OMARCHY_PACKAGES[@]}"
-  install_neovim_from_source
+  optional_step 'install Neovim from source' install_neovim_from_source
   install_ai_tools
-  install_browser_control
-  install_herdr
-  enable_tailscaled
-  install_heimdall
+  optional_step 'install browser-control' install_browser_control
+  optional_step 'install Herdr' install_herdr
+  optional_step 'enable tailscaled' enable_tailscaled
+  optional_step 'install heimdall' install_heimdall
 }
 
 install_raspberrypi_packages() {
@@ -655,7 +679,7 @@ install_raspberrypi_packages() {
   run sudo apt install -y "${packages[@]}"
 
   configure_systemd_resolved
-  install_neovim_from_source
+  optional_step 'install Neovim from source' install_neovim_from_source
   install_pi_user_tools
 }
 
@@ -728,24 +752,24 @@ configure_systemd_resolved() {
 
 install_pi_user_tools() {
   if ! command -v uv >/dev/null 2>&1; then
-    run_shell 'install uv' 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+    optional_step 'install uv' run_shell 'install uv' 'curl -LsSf https://astral.sh/uv/install.sh | sh'
   else
     printf 'uv already installed\n'
   fi
 
-  install_yazi_from_deb
-  install_obsidian_appimage
+  optional_step 'install yazi' install_yazi_from_deb
+  optional_step 'install obsidian' install_obsidian_appimage
 
   if command -v pipx >/dev/null 2>&1 && ! command -v poetry >/dev/null 2>&1; then
-    run pipx install poetry
+    optional_step 'install poetry' run pipx install poetry
   fi
 
   install_ai_tools
-  install_browser_control
-  install_herdr
-  install_tailscale
-  enable_tailscaled
-  install_heimdall
+  optional_step 'install browser-control' install_browser_control
+  optional_step 'install Herdr' install_herdr
+  optional_step 'install Tailscale' install_tailscale
+  optional_step 'enable tailscaled' enable_tailscaled
+  optional_step 'install heimdall' install_heimdall
 }
 
 install_yazi_from_deb() {
@@ -782,12 +806,12 @@ configure_login_shell() {
   local zsh_path login_shell user
 
   command -v zsh >/dev/null 2>&1 || return 0
-  command -v chsh >/dev/null 2>&1 || {
-    printf 'chsh not found; set your login shell to zsh manually\n'
-    return 0
-  }
   zsh_path="$(command -v zsh)"
   user="$(id -un)"
+  command -v chsh >/dev/null 2>&1 || {
+    printf 'warning: chsh not found; run: sudo chsh -s %s %s\n' "$zsh_path" "$user" >&2
+    return 0
+  }
 
   if command -v getent >/dev/null 2>&1; then
     login_shell="$(getent passwd "$user" | cut -d: -f7 || true)"
@@ -801,8 +825,54 @@ configure_login_shell() {
   fi
 
   printf 'Setting login shell to %s for %s\n' "$zsh_path" "$user"
-  if ! run chsh -s "$zsh_path"; then
-    printf 'warning: could not change login shell automatically; run: chsh -s %s\n' "$zsh_path" >&2
+  # sudo prompts on the terminal, so the password prompt still works when
+  # setup runs from `curl | bash`; root's chsh also skips PAM auth.
+  if ! run sudo chsh -s "$zsh_path" "$user"; then
+    printf 'warning: could not change login shell automatically; run: sudo chsh -s %s %s\n' "$zsh_path" "$user" >&2
+    FAILED_STEPS+=('set login shell to zsh')
+  fi
+}
+
+# Heimdall's repo is private, so a fresh bootstrap (gh installed but not
+# authenticated) skips it. Recompute the condition instead of relying on a
+# variable set by the install step, which runs in a subshell.
+heimdall_skipped_without_gh_auth() {
+  [[ $SKIP_PACKAGES == false && $DRY_RUN == false ]] || return 1
+  command -v heimdall >/dev/null 2>&1 && return 1
+  [[ ! -d $HEIMDALL_DIR/.git ]] || return 1
+  command -v gh >/dev/null 2>&1 || return 1
+  ! gh auth status >/dev/null 2>&1
+}
+
+tailscale_needs_login() {
+  [[ $DRY_RUN == false ]] || return 1
+  command -v tailscale >/dev/null 2>&1 || return 1
+  ! tailscale status >/dev/null 2>&1
+}
+
+print_summary() {
+  local step
+
+  printf '\n'
+  if ((${#FAILED_STEPS[@]} == 0)); then
+    printf 'Setup finished successfully.\n'
+  else
+    printf 'Setup finished with %d failed step(s):\n' "${#FAILED_STEPS[@]}" >&2
+    for step in "${FAILED_STEPS[@]}"; do
+      printf '  - %s\n' "$step" >&2
+    done
+    printf 'Fix the errors above, then rerun: dot init\n' >&2
+  fi
+
+  if heimdall_skipped_without_gh_auth; then
+    printf 'heimdall was skipped because gh is not authenticated; run `gh auth login`, then `dot init` (expected on a new machine).\n'
+  fi
+  if tailscale_needs_login; then
+    printf 'Tailscale is not logged in; run `sudo tailscale up --ssh`.\n'
+  fi
+
+  if ((${#FAILED_STEPS[@]} > 0)); then
+    exit "$PARTIAL_SETUP_STATUS"
   fi
 }
 
@@ -1071,6 +1141,7 @@ main() {
   fi
 
   configure_login_shell
+  print_summary
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

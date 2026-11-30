@@ -664,6 +664,13 @@ if [[ "$1" == clone ]]; then mkdir -p "${@: -1}"; fi''')
         self.assertEqual((self.home / "pnpm-calls").read_text().splitlines(), ["install", "build"])
         self.assertEqual((self.home / "bun-calls").read_text().splitlines(), ["link"])
 
+    def test_other_setup_failures_do_not_link_dot(self):
+        (self.home / ".zshrc").write_text("before\n# >>> dotfiles managed: zsh\nold\n")
+        result = self.run_dot_result("init", "--platform", "ubuntu", "--configs", "zsh", "--skip-packages")
+        output = result.stdout + result.stderr
+        self.assertNotIn(result.returncode, (0, 3), output)
+        self.assertFalse((self.home / ".local/bin/dot").exists())
+
     def test_run_shell_reports_failed_pipeline(self):
         script = f"source '{self.repo}/setup_scripts/setup.sh'\nrun_shell 'pipeline' 'false | true'\n"
         result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
