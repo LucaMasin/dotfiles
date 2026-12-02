@@ -427,9 +427,12 @@ Update-ManagedBlock (Join-Path $HomeDir '.config\opencode\AGENTS.md') $note
 
 # Checks that explain the most likely failures.
 Test-ClaudeAgent
-$gitBash = 'C:\Program Files\Git\bin\bash.exe'
-if (-not (Test-Path -LiteralPath $gitBash)) {
-    Write-Warning "Git Bash not found at $gitBash; shell-script skills (show-me-your-work, poteto-mode) need it"
+$gitBash = @(
+    (Join-Path $env:ProgramFiles 'Git\bin\bash.exe'),
+    (Join-Path $env:LOCALAPPDATA 'Programs\Git\bin\bash.exe')
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $gitBash) {
+    Write-Warning 'Git Bash not found under Program Files or LOCALAPPDATA\Programs\Git; shell-script skills (show-me-your-work, poteto-mode) need it'
 }
 
 if ($Heimdall) {

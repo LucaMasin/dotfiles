@@ -104,7 +104,7 @@ Windows setup installs Starship through Scoop if it is missing, and adds a guard
 ## Troubleshooting
 
 - **Skill scripts:** shebangs and `/bin/sh` launchers do not run on Windows. The agent note lists the interpreter command for each (`node`, `bun`, `uv run python`, `impeccable.cmd`).
-- **`bash` runs WSL:** `bash` on PATH is the WSL launcher. Shell-script skills need Git Bash at `C:\Program Files\Git\bin\bash.exe`; the setup warns if it is missing.
+- **`bash` runs WSL:** `bash` on PATH is the WSL launcher. Shell-script skills need Git Bash, from either a system install (`%ProgramFiles%\Git`) or a per-user install without admin (`%LOCALAPPDATA%\Programs\Git`); the setup warns if neither is found.
 - **statechart:** installs Java and TLC through `mise` on first run and needs the network. This path has not been run on Windows.
 - **Claude Agent shows no models:** the running OpenCode process cannot see `claude.exe`, usually because Claude Code was installed while the app was open. Restart OpenCode Desktop, then confirm `claude auth status` and `opencode auth list` (or Settings → Providers).
 - **Skills missing in Codex:** run `/skills`. Some Codex builds have not discovered `~/.agents/skills`. If yours does not, add per-skill junctions under `%USERPROFILE%\.codex\skills`, but do not replace that folder because it holds Codex's built-in skills.
