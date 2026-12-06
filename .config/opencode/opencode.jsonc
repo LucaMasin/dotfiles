@@ -48,6 +48,7 @@
       "model": "opencode-go/deepseek-v4.1-flash#high"
     },
     "scout": {
+      "mode": "subagent",
       "model": "opencode-go/deepseek-v4.1-flash#high"
     },
     "implement": {
