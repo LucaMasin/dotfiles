@@ -46,7 +46,7 @@ param(
     [switch]$SkipTools,
     [switch]$Update,
     [switch]$Heimdall,
-    [string[]]$ExcludeSkills = @('browser-control', 'diagnose-crash'),
+    [string[]]$ExcludeSkills = @('browser-control', 'omarchy-contribute', 'omarchy-diagnose-crash', 'omarchy-make-app', 'omarchy-make-game', 'omarchy-make-plugin', 'omarchy-make-theme'),
     [string]$HomeDir = $env:USERPROFILE
 )
 

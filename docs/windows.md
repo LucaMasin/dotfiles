@@ -35,7 +35,7 @@ The setup also registers `dot` for PowerShell and Command Prompt. After opening 
 | `-SkipTools` | Do not install anything (Scoop tools, Claude Code) |
 | `-Update` | `git pull --ff-only` before linking |
 | `-Heimdall` | Also install the Heimdall agent service (see below) |
-| `-ExcludeSkills a,b` | Skills to leave out (default `browser-control,diagnose-crash`) |
+| `-ExcludeSkills a,b` | Skills to leave out (default `browser-control,omarchy-contribute,omarchy-diagnose-crash,omarchy-make-app,omarchy-make-game,omarchy-make-plugin,omarchy-make-theme`) |
 | `-HomeDir <path>` | Deploy into another home, for testing |
 
 ## What it does
@@ -51,7 +51,7 @@ The setup also registers `dot` for PowerShell and Command Prompt. After opening 
 
 ## Not deployed
 
-- `browser-control` and `diagnose-crash`. `browser-control` needs its CLI built from source (`bun link`) and a dedicated automation Chromium, neither of which this setup provides, and `diagnose-crash` is an Omarchy symlink.
+- `browser-control` and the Omarchy skills (`omarchy-contribute`, `omarchy-diagnose-crash`, `omarchy-make-app`, `omarchy-make-game`, `omarchy-make-plugin`, `omarchy-make-theme`). `browser-control` needs its CLI built from source (`bun link`) and a dedicated automation Chromium, neither of which this setup provides, and the Omarchy skills are symlinks that only resolve on Omarchy.
 - `~/.agents/pstack-models.md`. It names Linux-side model IDs. Run the `setup-pstack` skill on Windows to create one; the pstack skills fall back to defaults without it.
 
 ## Claude Code and models
