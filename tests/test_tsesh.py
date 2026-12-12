@@ -13,10 +13,14 @@ spec.loader.exec_module(tsesh)
 
 
 class SessionFolderTests(unittest.TestCase):
-    def test_rust_and_go_projects_are_discovered(self):
+    def test_language_projects_are_discovered(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
-            projects = [home / "rust" / "rust-project", home / "go" / "go-project"]
+            projects = [
+                home / "rust" / "rust-project",
+                home / "go" / "go-project",
+                home / "typescript" / "ts-project",
+            ]
             for project in projects:
                 project.mkdir(parents=True)
             with patch.dict(os.environ, {"HOME": temp}), patch.object(

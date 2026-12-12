@@ -60,7 +60,7 @@ def run_tmux_session(folder: str):
 
 
 def _herdr_label(folder: str) -> str:
-    # basename with ' ', '.', '-' -> '_' (mirrors tmux-sessionizer.sh naming)
+    # basename with ' ', '.', '-' -> '_' for the workspace label
     name = Path(folder).name
     return name.replace(" ", "_").replace(".", "_").replace("-", "_")
 
@@ -196,8 +196,8 @@ def parse_args():
 def main():
     query, select_1, use_herdr = parse_args()
 
-    # Direct-path shortcut (mirrors tmux-sessionizer.sh): if the query itself
-    # is an existing directory, skip fzf and open it directly.
+    # Direct-path shortcut: if the query itself is an existing directory,
+    # skip fzf and open it directly.
     if query and os.path.isdir(os.path.expanduser(query)):
         folder = os.path.expanduser(query)
         if use_herdr:
