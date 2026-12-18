@@ -1,5 +1,5 @@
 echo "Leave default file path and press enter"
-ssh-keygen -t ed25519 -C "luca.mas93@gmail.com"
+ssh-keygen -t ed25519 -C "20353982+LucaMasin@users.noreply.github.com"
 eval "$(ssh-agent -s)"
 ssh-add ~/.ssh/id_ed25519
 
