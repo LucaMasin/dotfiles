@@ -1,0 +1,13 @@
+[user]
+	name = LucaMasin
+	email = 20353982+LucaMasin@users.noreply.github.com
+[init]
+	defaultBranch = master
+[push]
+	autoSetupRemote = true
+[credential "https://github.com"]
+	helper =
+	helper = !gh auth git-credential
+[credential "https://gist.github.com"]
+	helper =
+	helper = !gh auth git-credential
