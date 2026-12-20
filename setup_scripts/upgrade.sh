@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=setup.sh
 source "$SCRIPT_DIR/setup.sh"
 
-DEFAULT_TOOLS=(npm pnpm opencode pi claude herdr starship zoxide uv tokei browser-control heimdall)
+DEFAULT_TOOLS=(npm pnpm opencode pi claude codex herdr starship zoxide uv tokei browser-control heimdall)
 OPT_IN_TOOLS=(neovim apt)
 
 usage() {
@@ -144,7 +144,7 @@ upgrade_tool() {
     return 0
   fi
   case "$tool" in
-    npm|pnpm|opencode|pi|claude)
+    npm|pnpm|opencode|pi|claude|codex)
       if ! npm_prefix_user_owned; then
         printf '%s: npm global prefix is outside $HOME, skipping (run dot init to configure a user-owned prefix)\n' "$tool"
         return 0
@@ -176,6 +176,7 @@ upgrade_tool() {
     opencode) run npm install -g @opencode/cli@latest --allow-scripts=@opencode/cli ;;
     pi) run npm install -g @earendil-works/pi-coding-agent@latest --ignore-scripts ;;
     claude) run npm install -g @anthropic-ai/claude-code@latest --allow-scripts=@anthropic-ai/claude-code ;;
+    codex) run npm install -g @openai/codex@latest ;;
     herdr) run_shell 'upgrade Herdr' 'curl -fsSL https://herdr.dev/install.sh | sh' ;;
     starship) run_shell 'upgrade Starship' 'curl -sS https://starship.rs/install.sh | sh -s -- -y' ;;
     zoxide) run_shell 'upgrade zoxide' 'curl -sSfL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | sh' ;;

@@ -46,7 +46,7 @@ dot apply nvim tmux
 
 Setup uses apt, the GitHub CLI and NodeSource repositories, Snap for Yazi and Obsidian, and user installers. Node.js 24 includes npm. Neovim is built from the latest stable release in `~/repos/neovim`.
 
-The apt package list is in `setup_scripts/setup.sh`. It includes `libnspr4` and `libnss3` for Playwright Chromium. OpenCode, Pi, and Claude Code use npm, Herdr and Tailscale use their official installers, and browser-control is built from source. Tailscale also enables `tailscaled` via systemd.
+The apt package list is in `setup_scripts/setup.sh`. It includes `libnspr4` and `libnss3` for Playwright Chromium. OpenCode, Pi, Claude Code, and Codex use npm, Herdr and Tailscale use their official installers, and browser-control is built from source. Tailscale also enables `tailscaled` via systemd.
 
 Go is installed from the platform package repository (`golang-go` on Ubuntu and Raspberry Pi OS, `go` on Omarchy). The available version depends on that repository; `--skip-packages` skips it. On Windows, setup installs Go through Scoop; see [Windows setup](windows.md).
 
@@ -76,7 +76,7 @@ Use `dot apply` for config-only changes. Legacy i3 and Alacritty configs remain 
 
 Support requires a Pi 4 or Pi 5, architecture `aarch64`, and OS codename `trixie`.
 
-Setup uses apt and the GitHub CLI and NodeSource repositories. It builds Neovim and installs Yazi using the upstream ARM64 `.deb` through apt. It installs uv, OpenCode, Pi, Claude Code, Herdr, and browser-control through their shared user installation paths. It installs Tailscale with the official installer and enables `tailscaled` via systemd.
+Setup uses apt and the GitHub CLI and NodeSource repositories. It builds Neovim and installs Yazi using the upstream ARM64 `.deb` through apt. It installs uv, OpenCode, Pi, Claude Code, Codex, Herdr, and browser-control through their shared user installation paths. It installs Tailscale with the official installer and enables `tailscaled` via systemd.
 
 Obsidian has no ARM64 `.deb` or Flatpak, so setup downloads the pinned ARM64 AppImage (`Obsidian-<version>-arm64.AppImage` from the [official GitHub releases](https://github.com/obsidianmd/obsidian-releases)) into `~/Applications`. The version matches the pin in the repo launcher `.local/bin/obsidian`, which the `obsidian-bin` config links together with the `obsidian-desktop` menu entry and the `obsidian-icon` picture. These three configs join the default selection on Raspberry Pi only; `dot apply` selects them explicitly otherwise.
 
@@ -86,7 +86,7 @@ Setup also installs and enables `systemd-resolved` and links `/etc/resolv.conf` 
 
 ## AI coding tools
 
-All supported platforms install OpenCode, the [Pi coding agent](https://github.com/earendil-works/pi), and Claude Code by default. Missing commands are installed with npm without sudo. A prefix outside your home is changed to `~/.npm-global`, which the shared shell config adds to PATH. Pi uses `--ignore-scripts`, as recommended upstream; OpenCode and Claude Code pass `--allow-scripts` for their own postinstall steps. Existing commands are left alone, and `--skip-packages` skips these installs.
+All supported Linux platforms install OpenCode, the [Pi coding agent](https://github.com/earendil-works/pi), Claude Code, and [Codex CLI](https://github.com/openai/codex) by default. Missing commands are installed with npm without sudo. A prefix outside your home is changed to `~/.npm-global`, which the shared shell config adds to PATH. Pi uses `--ignore-scripts`, as recommended upstream; OpenCode and Claude Code pass `--allow-scripts` for their own postinstall steps, and Codex CLI uses the `@openai/codex` package. Existing commands are left alone, so Omarchy's default Codex wrapper is kept; `--skip-packages` skips these installs. On Windows, setup installs Codex CLI with Scoop and Claude Code with its official installer; see [Windows setup](windows.md).
 
 The default `opencode` config uses OpenCode's built-in **Claude Agent** provider (OpenCode 2.2.3 or later; it replaces the archived `@openchamber/opencode-claude` plugin). Requests go through the local `claude` CLI using your Claude subscription. The `poteto`, `ui`, and `plan` agents use the `claude-agent/sonnet` and `claude-agent/opus` aliases, which follow the latest Sonnet and Opus that your `claude` CLI offers. Your existing OpenCode default and agent models do not change.
 
@@ -112,11 +112,12 @@ pi --version
 claude --version
 claude auth login --claudeai
 claude auth status
+codex --version
 ```
 
-In OpenCode, run `/connect` and choose **Claude Agent** once per machine. The connection loads the model list from your local Claude CLI and account. The configured Sonnet alias may appear before connection, but still requires it to work. In Pi, use `/login` to connect a provider.
+In OpenCode, run `/connect` and choose **Claude Agent** once per machine. The connection loads the model list from your local Claude CLI and account. The configured Sonnet alias may appear before connection, but still requires it to work. In Pi, use `/login` to connect a provider. For Codex, run `codex` and choose **Sign in with ChatGPT**, or configure an API key.
 
-Claude credentials and Pi credentials stay local. Do not copy them into this repo. OpenCode never reads Claude Code's saved login; it only runs your `claude`. Requests count toward your plan's limits. The built-in Anthropic provider is API-key only and has no plan sign-in, so use Claude Agent for the plan. `OPENCODE_CLAUDE_PATH` overrides which `claude` runs.
+Claude, Pi, and Codex credentials stay local. Do not copy them into this repo. OpenCode never reads Claude Code's saved login; it only runs your `claude`. Requests count toward your plan's limits. The built-in Anthropic provider is API-key only and has no plan sign-in, so use Claude Agent for the plan. `OPENCODE_CLAUDE_PATH` overrides which `claude` runs.
 
 ## Tailscale
 

@@ -70,7 +70,7 @@ link_command() {
 doctor() {
   local issues=0 tool resolved
   "$INSTALLER" check || issues=$((issues + 1))
-  for tool in git zsh nvim tmux herdr node npm gh fzf rg btop zoxide starship yazi tokei uv opencode pi claude tailscale browser-control; do
+  for tool in git zsh nvim tmux herdr node npm gh fzf rg btop zoxide starship yazi tokei uv opencode pi claude codex tailscale browser-control; do
     if resolved="$(command -v "$tool")"; then
       printf 'ok: %s (%s)\n' "$tool" "$resolved"
     else
@@ -109,7 +109,7 @@ _dot_complete() {
     case "$command" in
       apply) words="all $(dot list --names) --dry-run --force-disabled --help" ;;
       update) words="all $(dot list --names) --dry-run --skip-pull --configs --help" ;;
-      upgrade) words='opencode pi claude herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help' ;;
+      upgrade) words='opencode pi claude codex herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help' ;;
       init) words='--dry-run --platform --desktop --configs --skip-packages --help' ;;
       cleanup) words='--dry-run --help' ;;
       link|unlink) words='--dry-run --help' ;;
@@ -142,7 +142,7 @@ _dot_complete() {
         [[ $words[2] != apply ]] || compadd -- --force-disabled
         [[ $words[2] != update ]] || compadd -- --skip-pull --configs
         ;;
-      upgrade) compadd -- opencode pi claude herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help ;;
+      upgrade) compadd -- opencode pi claude codex herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help ;;
       init) compadd -- --dry-run --platform --desktop --configs --skip-packages --help ;;
       cleanup) compadd -- --dry-run --help ;;
       link|unlink) compadd -- --dry-run --help ;;

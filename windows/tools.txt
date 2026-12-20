@@ -7,6 +7,7 @@ ripgrep|rg
 jq|jq
 fd|fd
 nodejs-lts|node
+codex|codex
 bun|bun
 uv|uv
 mise|mise

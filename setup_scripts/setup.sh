@@ -443,6 +443,7 @@ install_ai_tools() {
   optional_step 'install OpenCode' install_npm_tool opencode @opencode/cli --allow-scripts=@opencode/cli
   optional_step 'install Pi' install_npm_tool pi @earendil-works/pi-coding-agent --ignore-scripts
   optional_step 'install Claude Code' install_npm_tool claude @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
+  optional_step 'install Codex' install_npm_tool codex @openai/codex
 }
 
 install_npm_tool() {

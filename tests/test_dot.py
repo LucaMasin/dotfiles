@@ -218,6 +218,7 @@ class DotTests(unittest.TestCase):
                 self.assertIn("npm install -g @opencode/cli", output)
                 self.assertIn("npm install -g @earendil-works/pi-coding-agent --ignore-scripts", output)
                 self.assertIn("npm install -g @anthropic-ai/claude-code", output)
+                self.assertIn("npm install -g @openai/codex", output)
                 self.assertIn("Linking nvim", output)
                 self.assertIn("dry-run: link", output)
                 self.assertEqual(self.snapshot(self.home), before)
@@ -400,13 +401,14 @@ printf '%s\\n' "$out" >> "$HOME/curl-calls"
     def test_upgrade_user_installed_tool_only(self):
         local = self.home / ".local/bin"
         local.mkdir(parents=True)
-        for name in ("opencode", "nvim"):
+        for name in ("opencode", "nvim", "codex"):
             (local / name).write_text("#!/usr/bin/env bash\n")
             (local / name).chmod(0o755)
         self.env["PATH"] = f"{local}:{self.env['PATH']}"
         self.mock("npm", 'printf "%s/.npm-global\\n" "$HOME"')
         output = self.run_dot("upgrade", "--dry-run")
         self.assertIn("npm install -g @opencode/cli@latest --allow-scripts=@opencode/cli", output)
+        self.assertIn("npm install -g @openai/codex@latest", output)
         self.assertIn("npm install -g npm@latest", output)
         self.assertNotIn("Neovim", output)
         self.assertIn("Building the latest stable Neovim", self.run_dot("upgrade", "--dry-run", "neovim"))
@@ -423,13 +425,13 @@ printf '%s\\n' "$out" >> "$HOME/curl-calls"
     def test_upgrade_npm_tools_skip_system_prefix(self):
         local = self.home / ".local/bin"
         local.mkdir(parents=True)
-        for name in ("opencode", "pnpm"):
+        for name in ("opencode", "pnpm", "codex"):
             (local / name).write_text("#!/usr/bin/env bash\n")
             (local / name).chmod(0o755)
         self.env["PATH"] = f"{local}:{self.env['PATH']}"
         self.mock("npm", 'printf "/usr\\n"')
-        output = self.run_dot("upgrade", "--dry-run", "npm", "pnpm", "opencode")
-        self.assertEqual(output.count("npm global prefix is outside $HOME, skipping"), 3)
+        output = self.run_dot("upgrade", "--dry-run", "npm", "pnpm", "opencode", "codex")
+        self.assertEqual(output.count("npm global prefix is outside $HOME, skipping"), 4)
         self.assertNotIn("npm install -g", output)
 
     def test_upgrade_pnpm_uses_npm_or_corepack(self):
@@ -501,7 +503,7 @@ fi''')
         tpm.write_text("#!/bin/bash\nexit 0\n")
         tpm.chmod(0o755)
         for tool in ("zsh", "nvim", "tmux", "herdr", "node", "gh", "fzf", "rg", "btop",
-                     "zoxide", "starship", "yazi", "tokei", "uv", "opencode", "pi", "claude", "tailscale", "browser-control"):
+                     "zoxide", "starship", "yazi", "tokei", "uv", "opencode", "pi", "claude", "codex", "tailscale", "browser-control"):
             self.mock(tool, "exit 0")
         self.run_dot("apply")
         self.run_dot("link")
@@ -765,6 +767,7 @@ fi''')
                     "install -g @opencode/cli --allow-scripts=@opencode/cli",
                     "install -g @earendil-works/pi-coding-agent --ignore-scripts",
                     "install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code",
+                    "install -g @openai/codex",
                 ])
 
     def heimdall_fixture(self, server_unit=False):
@@ -855,10 +858,10 @@ esac''')
         self.assertIn("heimdall: not installed, skipping", self.run_dot("upgrade", "heimdall"))
 
     def test_existing_ai_tools_are_not_reinstalled(self):
-        for tool in ("opencode", "pi", "claude"):
+        for tool in ("opencode", "pi", "claude", "codex"):
             self.mock(tool, "exit 0")
         output = self.run_dot("init", "--platform", "ubuntu", "--dry-run")
-        for tool in ("opencode", "pi", "claude"):
+        for tool in ("opencode", "pi", "claude", "codex"):
             self.assertIn(f"{tool} already installed", output)
         self.assertNotIn("npm install -g", output)
 
