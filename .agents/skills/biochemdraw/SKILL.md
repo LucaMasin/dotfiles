@@ -21,6 +21,7 @@ Run from `~/python/biochemdraw` with `uv run biochemdraw <command> --json`. Read
 | unrelated molecules at one scale | `grid <q1> <q2> ... -o out.svg` |
 | related molecules with a shared part | `compare <q1> <q2> ... -o out.svg` |
 | separate files that line up | `compare ... --split dir/` |
+| a Fischer projection of a sugar or alpha-amino acid | `draw <q> --projection fischer -o out.svg` (also `compare` and `grid`) |
 | a reaction | `reaction RHEA:<id>` or `reaction "A + B >> C + D"` |
 
 ## Input
@@ -46,6 +47,17 @@ The JSON reports the core (`core`, `core_atoms`). When the core is not the part 
 
 `layout save <name> <query>` stores a molecule's coordinates. Edit the saved `.mol` by hand (`layout show <name> --json` gives the path) to fix a crowded drawing, then reuse it with `--align <name>`.
 
+## Fischer projections
+
+Use `--projection fischer` (Python: `projection="fischer"`) only when the user asks for a Fischer projection of a monosaccharide or an alpha-amino acid. It works with `draw`, `compare` and `grid`.
+
+1. **Check the stereochemistry first.** `resolve` must give a SMILES with `@` at every stereocenter. A name without stereo (for example plain `glucose`) is drawn with arbitrary sides and a warning per center. Use a `D-` or `L-` name, a `CHEBI:` ID, or `smiles:`.
+2. **Cyclic sugars** with a free anomeric OH are opened to the carbonyl form, with a warning. Tell the user the anomer is not shown.
+3. **Unsupported molecules** stop with `ResolveError` (glycosides, nucleosides, oligosaccharides, branched sugars, inositol, peptides, proline, any other acyclic chain). Report the reason and offer the skeletal drawing instead. Haworth projections do not exist.
+4. **Options.** `--rotate`, `--flip h` and `--highlight` are refused. `--abbrev`, `--cip` and, in `compare`, `--align` are ignored, and the JSON `notes` list says so. `--flip v` puts the other end of a sugar on top and is an error for amino acids. In `compare` and `grid` the panels share one scale and are top-aligned, so epimers line up row by row.
+5. **Read the JSON.** `fischer[]` has `class`, `dl`, `top_group` and `ring_opened` per molecule. `dl` is read from the last stereocenter of a sugar or the alpha carbon of an amino acid, and is null when that center has no stereo (glycine). For an alditol with equivalent ends it depends on which end was put on top. Warnings are in `molecules[].warnings`: ring opening, unspecified stereo, and an arbitrary top end when both ends of the chain are equivalent.
+6. **Look at the PNG.** Done when the top group is the expected one (CHO, CH2OH or COO-) and the sides match the known layout, for example D-glucose reads right, left, right, right from C2 to C5 and L-amino acids have the amine on the left.
+
 ## Levers for the look
 
 - `--highlight core|diff` colors the shared core or the differing atoms.
@@ -69,8 +81,8 @@ fig.save("out.pdf", preview=True)   # .svg or .pdf; preview=True also writes a P
 ```
 
 - `bd.draw(query)` takes one string. `bd.compare(queries)`, `bd.grid(queries)` take a list. `bd.reaction(spec)` takes one string.
-- Options are the CLI flags as keyword arguments (`highlight="core"`, `align="ref", ref="NAD+"`, `cofactors_on_arrow=True`, `keep=["NAD+"]`, `rotate=90`, `flip="h"`).
-- A `Figure` has `.save(path, preview=False)`, `.save_split(dir)`, `.svg`, `.molecules` (each with `ids`, `charge_state`), `.core`, `.core_atoms` and `.warnings` (a list of strings, empty when none).
+- Options are the CLI flags as keyword arguments (`highlight="core"`, `align="ref", ref="NAD+"`, `cofactors_on_arrow=True`, `keep=["NAD+"]`, `rotate=90`, `flip="h"`, `projection="fischer"`).
+- A `Figure` has `.save(path, preview=False)`, `.save_split(dir)`, `.svg`, `.molecules` (each with `ids`, `charge_state`), `.core`, `.core_atoms`, `.info` (for Fischer: `projection` and `fischer`), `.notes` (ignored options) and `.warnings` (a list of strings, empty when none).
 - Errors raise `bd.ResolveError` or `ValueError`.
 
-To make a notebook, write the cells with `nbformat` and execute it so the figures are stored: `uv run jupyter nbconvert --to notebook --execute --inplace NAME.ipynb` (needs `uv sync --extra notebook`). Add a cell that prints `fig.warnings`. The repo has examples in `notebooks/`. For a point-and-click form, offer `from biochemdraw.notebook import explorer; explorer()`.
+To make a notebook, write the cells with `nbformat` and execute it so the figures are stored: `uv run jupyter nbconvert --to notebook --execute --inplace NAME.ipynb` (needs `uv sync --extra notebook`). Add a cell that prints `fig.warnings`. The repo has examples in `notebooks/`; `04_fischer.ipynb` runs offline. For a point-and-click form, offer `from biochemdraw.notebook import explorer; explorer()`.
