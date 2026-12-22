@@ -28,7 +28,7 @@
     },
     "poteto": {
       "description": "Poteto engineering style: rigorous pstack workflow via poteto-mode skill",
-      "model": "claude-agent/sonnet#high",
+      "model": "claude-agent/sonnet#medium",
       "permissions": [
         {
           "action": "subagent",
@@ -44,7 +44,7 @@
     "ui": {
       "description": "A model specialized in designing and implementing UI",
       "mode": "subagent",
-      "model": "claude-agent/sonnet#high"
+      "model": "claude-agent/sonnet#medium"
     },
     "explore": {
       "model": "opencode-go/deepseek-v4.1-flash#high"

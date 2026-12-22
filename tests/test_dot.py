@@ -876,9 +876,9 @@ esac''')
         models = {name: agent["model"] for name, agent in config["agents"].items()
                   if "claude" in agent["model"]}
         self.assertEqual(models, {
-            "poteto": "claude-agent/sonnet#high",
+            "poteto": "claude-agent/sonnet#medium",
             "plan": "claude-agent/opus#medium",
-            "ui": "claude-agent/sonnet#high",
+            "ui": "claude-agent/sonnet#medium",
         })
         windows_config = json.loads("\n".join(
             line for line in (ROOT / "windows/opencode.jsonc").read_text().splitlines()

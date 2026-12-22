@@ -22,6 +22,8 @@ Run from `~/python/biochemdraw` with `uv run biochemdraw <command> --json`. Read
 | related molecules with a shared part | `compare <q1> <q2> ... -o out.svg` |
 | separate files that line up | `compare ... --split dir/` |
 | a Fischer projection of a sugar or alpha-amino acid | `draw <q> --projection fischer -o out.svg` (also `compare` and `grid`) |
+| a Haworth projection of a ring sugar, nucleoside or glycoside | `draw <q> --projection haworth -o out.svg` (also `compare` and `grid`) |
+| a nucleotide or glycoside with the sugar ring drawn the textbook way round | `draw <q> --orient-sugar -o out.svg` (also `compare` and `grid`) |
 | a reaction | `reaction RHEA:<id>` or `reaction "A + B >> C + D"` |
 
 ## Input
@@ -53,10 +55,22 @@ Use `--projection fischer` (Python: `projection="fischer"`) only when the user a
 
 1. **Check the stereochemistry first.** `resolve` must give a SMILES with `@` at every stereocenter. A name without stereo (for example plain `glucose`) is drawn with arbitrary sides and a warning per center. Use a `D-` or `L-` name, a `CHEBI:` ID, or `smiles:`.
 2. **Cyclic sugars** with a free anomeric OH are opened to the carbonyl form, with a warning. Tell the user the anomer is not shown.
-3. **Unsupported molecules** stop with `ResolveError` (glycosides, nucleosides, oligosaccharides, branched sugars, inositol, peptides, proline, any other acyclic chain). Report the reason and offer the skeletal drawing instead. Haworth projections do not exist.
+3. **Unsupported molecules** stop with `ResolveError` (glycosides, nucleosides, oligosaccharides, branched sugars, inositol, peptides, proline, any other acyclic chain). Report the reason and offer the skeletal drawing instead. A ring form can use the Haworth projection below.
 4. **Options.** `--rotate`, `--flip h` and `--highlight` are refused. `--abbrev`, `--cip` and, in `compare`, `--align` are ignored, and the JSON `notes` list says so. `--flip v` puts the other end of a sugar on top and is an error for amino acids. In `compare` and `grid` the panels share one scale and are top-aligned, so epimers line up row by row.
 5. **Read the JSON.** `fischer[]` has `class`, `dl`, `top_group` and `ring_opened` per molecule. `dl` is read from the last stereocenter of a sugar or the alpha carbon of an amino acid, and is null when that center has no stereo (glycine). For an alditol with equivalent ends it depends on which end was put on top. Warnings are in `molecules[].warnings`: ring opening, unspecified stereo, and an arbitrary top end when both ends of the chain are equivalent.
 6. **Look at the PNG.** Done when the top group is the expected one (CHO, CH2OH or COO-) and the sides match the known layout, for example D-glucose reads right, left, right, right from C2 to C5 and L-amino acids have the amine on the left.
+
+## Sugar rings: Haworth and `--orient-sugar`
+
+Use `--projection haworth` (Python: `projection="haworth"`) when the user asks for a Haworth projection. It needs exactly one pyranose or furanose ring and works for aldoses, ketoses, deoxy and amino sugars, glycosides, nucleosides, nucleotides and C-glycosides.
+
+1. **Check the stereochemistry first.** Positions without `@` get the heavy substituent up, with a warning that names them. Use a name that carries stereo, a `CHEBI:` ID or `smiles:`.
+2. **Unsupported molecules** stop with `ResolveError`: two or more sugar rings (sucrose, lactose, NAD+, dinucleotides), inositol, 1,6-anhydro sugars, rings of four or seven atoms. Report the reason and offer `--orient-sugar` on the skeletal drawing.
+3. **Options.** `--rotate`, `--flip`, `--orient-sugar` and `--sugar-ring` are refused. `--highlight diff` marks the substituents that differ (anomers, epimers) and `--highlight core` the rest. `--cip` labels the ring carbons.
+4. **Read the JSON.** `sugar[]` has `ring_size`, `anomeric`, `oriented` and `up_down` per molecule. `up_down` gives the side of the first heavy substituent at each ring carbon, numbered from the anomeric carbon (C2 in a 2-ketose). A bare vertical stub is a hydrogen and is never labeled. Check the picture against it, for example beta-D-glucopyranose is up, down, up, down, up from C1 to C5, and the alpha anomer has C1 down.
+5. **Look at the PNG.** Done when the ring O is at the back, the anomeric carbon is at the right, the front edge is thick and no label sits on a bond.
+
+Use `--orient-sugar` (Python: `orient_sugar=True`) to keep the skeletal drawing but turn the sugar ring to the textbook orientation: ring O on top for a furanose, upper right for a pyranose, anomeric carbon at the right, numbering clockwise. It is off by default. With several sugar rings it picks the nucleoside sugar, then the reducing end, then the ring with the most substituents; `--sugar-ring SMARTS` overrides this with the ring that holds the first matched atom. In `compare` the reference molecule is oriented and the others follow. Read `sugar[]` in the JSON: `oriented` is false and a note appears when the ring could not be placed, when a saved layout fixed the coordinates, or when `--rotate` or `--flip` moved it. `--orient-sugar` and `--sugar-ring` are skeletal only and are refused with Fischer and Haworth.
 
 ## Levers for the look
 
@@ -81,8 +95,8 @@ fig.save("out.pdf", preview=True)   # .svg or .pdf; preview=True also writes a P
 ```
 
 - `bd.draw(query)` takes one string. `bd.compare(queries)`, `bd.grid(queries)` take a list. `bd.reaction(spec)` takes one string.
-- Options are the CLI flags as keyword arguments (`highlight="core"`, `align="ref", ref="NAD+"`, `cofactors_on_arrow=True`, `keep=["NAD+"]`, `rotate=90`, `flip="h"`, `projection="fischer"`).
-- A `Figure` has `.save(path, preview=False)`, `.save_split(dir)`, `.svg`, `.molecules` (each with `ids`, `charge_state`), `.core`, `.core_atoms`, `.info` (for Fischer: `projection` and `fischer`), `.notes` (ignored options) and `.warnings` (a list of strings, empty when none).
+- Options are the CLI flags as keyword arguments (`highlight="core"`, `align="ref", ref="NAD+"`, `cofactors_on_arrow=True`, `keep=["NAD+"]`, `rotate=90`, `flip="h"`, `projection="fischer"` or `"haworth"`, `orient_sugar=True`).
+- A `Figure` has `.save(path, preview=False)`, `.save_split(dir)`, `.svg`, `.molecules` (each with `ids`, `charge_state`), `.core`, `.core_atoms`, `.info` (for Fischer: `projection` and `fischer`; for Haworth and `orient_sugar`: `sugar`), `.notes` (ignored options) and `.warnings` (a list of strings, empty when none).
 - Errors raise `bd.ResolveError` or `ValueError`.
 
-To make a notebook, write the cells with `nbformat` and execute it so the figures are stored: `uv run jupyter nbconvert --to notebook --execute --inplace NAME.ipynb` (needs `uv sync --extra notebook`). Add a cell that prints `fig.warnings`. The repo has examples in `notebooks/`; `04_fischer.ipynb` runs offline. For a point-and-click form, offer `from biochemdraw.notebook import explorer; explorer()`.
+To make a notebook, write the cells with `nbformat` and execute it so the figures are stored: `uv run jupyter nbconvert --to notebook --execute --inplace NAME.ipynb` (needs `uv sync --extra notebook`). Add a cell that prints `fig.warnings`. The repo has examples in `notebooks/`; `04_fischer.ipynb` and `05_haworth.ipynb` run offline. For a point-and-click form, offer `from biochemdraw.notebook import explorer; explorer()`.

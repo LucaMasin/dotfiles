@@ -15,9 +15,9 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/vercel-labs/skills.git",
       "skillPath": "skills/find-skills/SKILL.md",
-      "skillFolderHash": "76a98a285cb0434f3d39e1a873823556330e398b",
+      "skillFolderHash": "6cb366873ddff7901347c9518a34e9c0a828eaa0",
       "installedAt": "2026-07-18T18:38:46.607Z",
-      "updatedAt": "2026-07-18T18:38:46.607Z"
+      "updatedAt": "2026-12-22T15:00:00.000Z"
     },
     "frontend-design": {
       "source": "anthropics/skills",

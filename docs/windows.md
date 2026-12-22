@@ -64,7 +64,7 @@ One-time setup per machine:
 2. Connect the integration in OpenCode Desktop under Settings → Providers → **Claude Agent**, or run `opencode auth login claude-agent --standalone` when the OpenCode CLI is on PATH.
 3. Restart OpenCode Desktop after the first setup so the process inherits the updated PATH. A running app keeps the PATH it started with, and the Claude provider lists no models when it cannot find `claude.exe`.
 
-`windows/opencode.jsonc` points the Claude agents at `claude-agent/sonnet#high` and `claude-agent/opus#medium`, the same aliases as the Linux config; they follow the latest Sonnet and Opus that the local `claude` offers. The model list is discovered from the local Claude Code CLI and depends on the Claude plan; check it with the model picker or `opencode models`.
+`windows/opencode.jsonc` points the Claude agents at `claude-agent/sonnet#medium` and `claude-agent/opus#medium`, the same aliases as the Linux config; they follow the latest Sonnet and Opus that the local `claude` offers. The model list is discovered from the local Claude Code CLI and depends on the Claude plan; check it with the model picker or `opencode models`.
 
 The Sonnet alias has a 200,000-token context limit for automatic compaction. With the default 15% buffer, compaction starts around 170,000 tokens. It applies to every agent using `claude-agent/sonnet`, including `poteto` and `ui`; Opus and other model IDs are unchanged. The configured Sonnet alias may appear in the picker before connection, but still requires it to work.
 
