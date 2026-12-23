@@ -97,6 +97,17 @@ The agent only reports once the PC is logged into Tailscale and can reach `http:
 
 Windows setup installs Starship through Scoop if it is missing, and adds a guarded initialization block to the current user's all-hosts profiles for Windows PowerShell and PowerShell 7. Existing profile content is preserved, and an existing Starship initialization is left alone. It copies the repo's `.config\starship.toml` to `$HOME\.config\starship.toml` only if no config exists; subsequent edits and existing configs are left untouched. `-SkipTools` skips installing Starship but still sets up the profiles and config. Open a new PowerShell session to see the prompt; `STARSHIP_CONFIG`, if set, still takes precedence.
 
+## Not yet tested on Windows
+
+These changes from commit `07e88df` have not run on Windows. On Linux, the `.ps1` files parse without errors, and some paths were tried by hand with PowerShell 7. The new Windows tests are skipped there.
+
+- Removing skill links left by an older checkout.
+- `dot upgrade` without Scoop, or with the Heimdall service installed but its checkout missing.
+- `dot init --heimdall` exiting nonzero when the Heimdall install fails.
+- Moving a half-made Heimdall clone aside, including under Windows PowerShell 5.1.
+
+On a Windows machine, run `python -m unittest tests.test_windows -v` from the repo, then remove this section once the list is confirmed.
+
 ## Line endings
 
 `.gitattributes` forces LF so shebang scripts keep working in a Windows checkout, and CRLF for `.cmd` and `.bat` files. Clone with the default `core.autocrlf`; the attributes win either way.

@@ -115,3 +115,12 @@ Run only the command for your current shell. Zsh requires `compinit`, which the 
 `setup_scripts/setup.sh` remains the machine setup implementation. `scripts/dotfiles.sh` remains the manifest installer, with `install`, `validate`, `check`, and `list` commands. The installer owns the default selection.
 
 `setup_scripts/update.sh` delegates to `dot update`. Its old platform and desktop options no longer apply; use `dot init` for machine settings.
+
+## Project sessions
+
+`tsesh` opens a tmux session for a project folder. `hs` and `hsesh` open a Herdr workspace instead. They are shell aliases for `scripts/tsesh.py`, not `dot` commands.
+
+- A tmux session is reused when it has the folder's name and started in that folder. Otherwise a second session is created.
+- A Herdr workspace is reused when it has the folder's name and a pane inside that folder. If every pane has left the folder, a second workspace is created.
+
+The Herdr part has only been tested against a fake `herdr` command, not a running Herdr server. To check it, open two folders with the same name using `hs`, then open the first one again. It should return to the first workspace.
