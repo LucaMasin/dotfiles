@@ -65,37 +65,42 @@ foreach ($option in $options) {
     }
 }
 if ($command -eq 'upgrade') {
+    $failed = $false
     if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
         [Console]::Error.WriteLine('dot: Scoop is not installed or not on PATH.')
-        exit 1
-    }
-    $failed = $false
-    foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'tools.txt')) {
-        if (-not $line.Trim() -or $line.TrimStart().StartsWith('#')) { continue }
-        $app = $line.Split('|')[0]
-        $null = & scoop prefix $app 2>$null
-        if ($LASTEXITCODE -ne 0) { Write-Host "skip: $app is not installed by Scoop"; continue }
-        if ($setupOptions.DryRun) { Write-Host "dry-run: scoop update $app"; continue }
-        Write-Host "scoop update $app"
-        & scoop update $app
-        if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Warning "scoop update $app failed" }
+        $failed = $true
+    } else {
+        foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'tools.txt')) {
+            if (-not $line.Trim() -or $line.TrimStart().StartsWith('#')) { continue }
+            $app = $line.Split('|')[0]
+            $null = & scoop prefix $app 2>$null
+            if ($LASTEXITCODE -ne 0) { Write-Host "skip: $app is not installed by Scoop"; continue }
+            if ($setupOptions.DryRun) { Write-Host "dry-run: scoop update $app"; continue }
+            Write-Host "scoop update $app"
+            & scoop update $app
+            if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Warning "scoop update $app failed" }
+        }
     }
     $checkout = Join-Path $env:USERPROFILE 'repos\heimdall'
-    if ((Get-Service -Name 'heimdall-agent' -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $checkout)) {
+    $service = Get-Service -Name 'heimdall-agent' -ErrorAction SilentlyContinue
+    if (-not $service) {
+        Write-Host 'skip: heimdall is not installed'
+    } elseif (-not (Test-Path -LiteralPath $checkout)) {
+        Write-Warning "skip: heimdall service is installed but its checkout $checkout is missing; rerun: dot init --heimdall"
+    } else {
         try {
             & (Join-Path $PSScriptRoot 'heimdall.ps1') -DryRun:([bool]$setupOptions.DryRun) -IfChanged
         } catch {
             $failed = $true
             Write-Warning "heimdall upgrade failed: $($_.Exception.Message)"
         }
-    } else {
-        Write-Host 'skip: heimdall is not installed'
     }
     if ($failed) { exit 1 }
     exit 0
 }
 try {
     & (Join-Path $PSScriptRoot 'setup.ps1') @setupOptions
+    exit $LASTEXITCODE
 } catch {
     [Console]::Error.WriteLine("dot: $($_.Exception.Message)")
     exit 1

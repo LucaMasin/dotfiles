@@ -29,7 +29,7 @@ class DotTests(unittest.TestCase):
             directory.mkdir()
         for name in ("dot", "auto_install.sh", "dotfiles-manifest.conf", "shell_config"):
             shutil.copy2(ROOT / name, self.repo / name)
-        for name in ("scripts/dotfiles.sh", "scripts/cleanup.sh", "setup_scripts/setup.sh", "setup_scripts/update.sh", "setup_scripts/upgrade.sh"):
+        for name in ("scripts/dotfiles.sh", "scripts/cleanup.sh", "setup_scripts/setup.sh", "setup_scripts/update.sh", "setup_scripts/upgrade.sh", "setup_scripts/opencode_web.sh"):
             target = self.repo / name
             target.parent.mkdir(exist_ok=True)
             shutil.copy2(ROOT / name, target)
@@ -498,6 +498,7 @@ fi''')
             self.assertEqual(self.snapshot(self.home), before)
 
     def test_doctor_reports_healthy_and_broken_configuration(self):
+        (self.home / ".config/tmux/plugins/tpm/.git").mkdir(parents=True)
         tpm = self.home / ".config/tmux/plugins/tpm/bin/install_plugins"
         tpm.parent.mkdir(parents=True)
         tpm.write_text("#!/bin/bash\nexit 0\n")
@@ -709,6 +710,8 @@ exit 0
 ''')
         self.mock("sudo", 'if [[ "$1" == tee ]]; then cat >/dev/null; fi')
         self.mock("omarchy", "exit 0")
+        self.mock("systemctl", "exit 0")
+        self.mock("loginctl", "exit 0")
         self.mock("git", 'if [[ "$1" == ls-remote ]]; then printf "abc\\trefs/tags/v0.11.0\\n"; fi')
 
     def mock_setup_tools(self, clone_exit=0, pnpm_install_exit=0):
@@ -782,7 +785,8 @@ fi''')
         self.mock("go", "exit 0")
         # Neovim's build also calls make; only record heimdall's.
         self.mock("make", 'if [[ "$*" == build-all ]]; then printf "make %s\\n" "$*" >> "$HOME/heimdall-calls"; fi')
-        self.mock("systemctl", "exit 0" if server_unit else "exit 1")
+        self.mock("systemctl", "exit 0" if server_unit else
+                  'if [[ "$1 $2" == "cat heimdall-server.service" ]]; then exit 1; fi\nexit 0')
         self.mock("gh", f'''
 if [[ "$1 $2" == "auth status" ]]; then exit 0; fi
 if [[ "$1 $2" == "repo clone" ]]; then
@@ -894,6 +898,361 @@ esac''')
         self.run_dot("apply", "opencode")
         installed = self.home / ".config/opencode/opencode.jsonc"
         self.assertNotIn("plugins", json.loads(installed.read_text()))
+
+
+    def mock_opencode_web(self, serve_status):
+        (self.home / "serve-status").write_text(serve_status)
+        self.mock("opencode", "exit 0")
+        self.mock("tailscale", '''
+if [[ "$1 $2" == "status --json" ]]; then
+  printf '{"DNSName":"host.tailnet.ts.net."}\\n'
+  exit 0
+fi
+if [[ "$1 $2" == "serve status" ]]; then
+  cat "$HOME/serve-status"
+  exit 0
+fi
+printf "%s\\n" "$*" >> "$HOME/tailscale-calls"
+exit 0
+''')
+        self.mock("systemctl", 'printf "%s\\n" "$*" >> "$HOME/systemctl-calls"; exit 0')
+        self.mock("loginctl", 'printf "%s\\n" "$*" >> "$HOME/loginctl-calls"; exit 0')
+
+    def test_opencode_web_enable_refuses_foreign_serve_before_writes(self):
+        self.mock_opencode_web(
+            "https://host.tailnet.ts.net (tailnet only)\n"
+            "|-- / proxy http://127.0.0.1:9000\n")
+        script = self.repo / "setup_scripts/opencode_web.sh"
+        result = self.run_dot_result("enable", executable=script)
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertIn("refusing", output)
+        self.assertFalse((self.home / ".config/opencode/server.env").exists())
+        self.assertFalse((self.home / ".config/systemd/user/opencode-web.service").exists())
+        self.assertFalse((self.home / "systemctl-calls").exists())
+        self.assertFalse((self.home / "loginctl-calls").exists())
+        self.assertFalse((self.home / "tailscale-calls").exists())
+
+    def test_opencode_web_disable_stops_service_and_keeps_foreign_handler(self):
+        self.mock_opencode_web(
+            "https://host.tailnet.ts.net (tailnet only)\n"
+            "|-- / proxy http://127.0.0.1:9000\n")
+        script = self.repo / "setup_scripts/opencode_web.sh"
+        output = self.run_dot("disable", executable=script)
+        self.assertIn("Keeping unrelated Tailscale Serve root handler on HTTPS 443", output)
+        self.assertIn("--user disable --now opencode-web.service",
+                      (self.home / "systemctl-calls").read_text())
+        self.assertFalse((self.home / "tailscale-calls").exists())
+
+    def test_opencode_web_env_write_is_atomic_when_rename_fails(self):
+        self.mock_opencode_web("")
+        self.mock("mv", "exit 1")
+        script = self.repo / "setup_scripts/opencode_web.sh"
+        result = self.run_dot_result("enable", executable=script)
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        env_dir = self.home / ".config/opencode"
+        self.assertFalse((env_dir / "server.env").exists())
+        self.assertEqual(list(env_dir.glob(".server.env.*")) if env_dir.exists() else [], [])
+
+    def test_opencode_web_creates_env_file_mode_600(self):
+        self.mock_opencode_web("")
+        script = self.repo / "setup_scripts/opencode_web.sh"
+        self.run_dot("enable", executable=script)
+        env = self.home / ".config/opencode/server.env"
+        self.assertTrue(env.is_file())
+        self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+        text = env.read_text()
+        self.assertIn("OPENCODE_SERVER_USERNAME=opencode\n", text)
+        self.assertRegex(text, r"OPENCODE_SERVER_PASSWORD=[A-Za-z0-9]{64}\n")
+        self.assertEqual(list(env.parent.glob(".server.env.*")), [])
+
+    def test_opencode_web_preserves_existing_password_and_env_mode(self):
+        self.mock_opencode_web("")
+        env = self.home / ".config/opencode/server.env"
+        env.parent.mkdir(parents=True)
+        env.write_text("OPENCODE_SERVER_USERNAME=opencode\nOPENCODE_SERVER_PASSWORD=custom-secret\n")
+        env.chmod(0o644)
+        script = self.repo / "setup_scripts/opencode_web.sh"
+        output = self.run_dot("enable", executable=script)
+        self.assertIn("Keeping existing", output)
+        self.assertEqual(env.read_text(),
+                         "OPENCODE_SERVER_USERNAME=opencode\nOPENCODE_SERVER_PASSWORD=custom-secret\n")
+        self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+
+    def mock_systemd_resolved(self):
+        self.mock("readlink", '''
+if [[ ${*: -1} == /etc/resolv.conf ]]; then
+  printf '/run/systemd/resolve/stub-resolv.conf\\n'
+else
+  exec /usr/bin/readlink "$@"
+fi
+''')
+        self.mock("sudo", '''
+printf "%s\\n" "$*" >> "$HOME/sudo-calls"
+if [[ "$1" == tee ]]; then
+  cat > "$2"
+elif [[ "$1" == mkdir ]]; then
+  mkdir -p "${@: -1}"
+else
+  exec "$@"
+fi
+''')
+
+    def test_systemd_resolved_dropin_compares_content_and_restarts(self):
+        dropin = self.base / "resolved.conf.d/99-dotfiles.conf"
+        dropin.parent.mkdir(parents=True)
+        dropin.write_text("[Resolve]\nLLMNR=yes\n")
+        self.env["DOTFILES_RESOLVED_DROPIN"] = str(dropin)
+        self.mock_systemd_resolved()
+        self.mock("systemctl", 'printf "%s\\n" "$*" >> "$HOME/systemctl-calls"; exit 0')
+        script = (f"source '{self.repo}/setup_scripts/setup.sh'\n"
+                  "DRY_RUN=false\nconfigure_systemd_resolved\n")
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertEqual(dropin.read_text(), "[Resolve]\nMulticastDNS=no\nLLMNR=no\n")
+        calls = (self.home / "systemctl-calls").read_text().splitlines()
+        self.assertEqual(calls.count("restart systemd-resolved"), 1)
+        (self.home / "systemctl-calls").unlink()
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertNotIn("restart systemd-resolved",
+                         (self.home / "systemctl-calls").read_text().splitlines())
+
+    def test_systemd_resolved_dropin_restarts_pending_after_failed_restart(self):
+        dropin = self.base / "resolved.conf.d/99-dotfiles.conf"
+        self.env["DOTFILES_RESOLVED_DROPIN"] = str(dropin)
+        self.mock_systemd_resolved()
+        (self.home / "fail-resolved-restart").write_text("1")
+        self.mock("systemctl", '''
+printf "%s\\n" "$*" >> "$HOME/systemctl-calls"
+if [[ "$*" == *"restart systemd-resolved"* && -f "$HOME/fail-resolved-restart" ]]; then
+  exit 1
+fi
+exit 0
+''')
+        script = (f"source '{self.repo}/setup_scripts/setup.sh'\n"
+                  "DRY_RUN=false\nconfigure_systemd_resolved\n")
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertEqual(dropin.read_text(), "[Resolve]\nMulticastDNS=no\nLLMNR=no\n")
+        self.assertFalse((self.home / ".local/state/dotfiles/"
+                          "resolved-config-applied").exists())
+        (self.home / "fail-resolved-restart").unlink()
+        (self.home / "systemctl-calls").unlink()
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertIn("restart systemd-resolved",
+                      (self.home / "systemctl-calls").read_text().splitlines())
+        self.assertTrue((self.home / ".local/state/dotfiles/"
+                         "resolved-config-applied").exists())
+
+    def test_cleanup_timer_enable_failure_is_reported_and_exits_3(self):
+        target = self.home / ".config/systemd/user/dotfiles-cleanup.timer"
+        target.parent.mkdir(parents=True)
+        target.write_text("timer\n")
+        self.mock("loginctl", "exit 0")
+        self.mock("sudo", "exit 0")
+        self.mock("systemctl", '''
+printf "%s\\n" "$*" >> "$HOME/systemctl-calls"
+if [[ "$*" == *"enable --now dotfiles-cleanup.timer"* ]]; then exit 1; fi
+exit 0
+''')
+        script = (f"source '{self.repo}/setup_scripts/setup.sh'\n"
+                  "PLATFORM=raspberrypi\nDRY_RUN=false\n"
+                  "configure_cleanup_timer\nprint_summary\n")
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 3, output)
+        self.assertIn("enable dotfiles-cleanup.timer", output)
+
+    def test_cleanup_timer_linger_failure_is_reported_and_exits_3(self):
+        target = self.home / ".config/systemd/user/dotfiles-cleanup.timer"
+        target.parent.mkdir(parents=True)
+        target.write_text("timer\n")
+        self.mock("systemctl", 'printf "%s\\n" "$*" >> "$HOME/systemctl-calls"; exit 0')
+        self.mock("loginctl", 'if [[ "$1" == show-user ]]; then printf "Linger=no\\n"; fi; exit 0')
+        self.mock("sudo", 'if [[ "$1" == loginctl ]]; then exit 1; fi; exit 0')
+        script = (f"source '{self.repo}/setup_scripts/setup.sh'\n"
+                  "PLATFORM=raspberrypi\nDRY_RUN=false\n"
+                  "configure_cleanup_timer\nprint_summary\n")
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 3, output)
+        self.assertIn("enable systemd lingering", output)
+
+    def test_tpm_broken_clone_is_moved_aside_and_recloned(self):
+        tpm = self.home / ".config/tmux/plugins/tpm"
+        (tpm / ".git").mkdir(parents=True)
+        (tpm / "user-marker").write_text("keep\n")
+        self.mock("git", '''
+printf "%s\\n" "$*" >> "$HOME/git-calls"
+if [[ "$1" == -C && "$3" == rev-parse ]]; then exit 1; fi
+if [[ "$1" == clone ]]; then
+  dest="${@: -1}"
+  mkdir -p "$dest/bin"
+  printf '#!/usr/bin/env bash\\nprintf "plugins-installed\\\\n" >> "$HOME/tpm-calls"\\n' > "$dest/bin/install_plugins"
+  chmod +x "$dest/bin/install_plugins"
+fi
+''')
+        self.run_dot("apply", "tmux")
+        backups = list((self.home / ".config/tmux/plugins").glob("tpm.broken-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "user-marker").read_text(), "keep\n")
+        self.assertIn("clone https://github.com/tmux-plugins/tpm",
+                      (self.home / "git-calls").read_text())
+        self.assertEqual((self.home / "tpm-calls").read_text(), "plugins-installed\n")
+
+    def test_tpm_non_git_directory_is_refused_not_moved(self):
+        tpm = self.home / ".config/tmux/plugins/tpm"
+        tpm.mkdir(parents=True)
+        (tpm / "user.txt").write_text("keep\n")
+        result = self.run_dot_result("apply", "tmux")
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertIn("not a git clone", output)
+        self.assertEqual((tpm / "user.txt").read_text(), "keep\n")
+        self.assertEqual(list((tpm.parent).glob("tpm.broken-*")), [])
+        self.assertNotIn("clone", (self.home / "git-calls").read_text()
+                         if (self.home / "git-calls").exists() else "")
+
+    def test_auto_install_broken_clone_is_moved_aside_and_recloned(self):
+        target = self.home / "dotfiles"
+        (target / ".git").mkdir(parents=True)
+        (target / "user-marker").write_text("keep\n")
+        self.mock("git", '''
+printf "%s\\n" "$*" >> "$HOME/git-calls"
+if [[ "$1" == -C && "$3" == rev-parse ]]; then exit 1; fi
+if [[ "$1" == clone ]]; then
+  dest="${@: -1}"
+  mkdir -p "$dest"
+  printf '#!/usr/bin/env bash\\nprintf "init %%s\\\\n" "$*" >> "$HOME/dot-calls"\\n' > "$dest/dot"
+  chmod +x "$dest/dot"
+fi
+''')
+        script = self.repo / "auto_install.sh"
+        self.run_dot("--platform", "ubuntu", executable=script)
+        backups = list(self.home.glob("dotfiles.broken-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "user-marker").read_text(), "keep\n")
+        self.assertIn("clone https://github.com/LucaMasin/dotfiles.git",
+                      (self.home / "git-calls").read_text())
+        self.assertIn("init --platform ubuntu", (self.home / "dot-calls").read_text())
+
+    def test_nvim_browser_control_and_heimdall_broken_clones_are_recloned(self):
+        marker = "keep\n"
+        for name in ("neovim", "browser-control", "heimdall"):
+            repo = self.home / "repos" / name
+            (repo / ".git").mkdir(parents=True)
+            (repo / "user-marker").write_text(marker)
+        # Neovim: tag lookup succeeds, broken clone moves aside, clone creates repo.
+        self.mock("git", '''
+printf "%s\\n" "$*" >> "$HOME/git-calls"
+if [[ "$1" == ls-remote ]]; then printf "abc\\trefs/tags/v0.11.0\\n"; exit 0; fi
+if [[ "$1" == -C && "$3" == rev-parse ]]; then exit 1; fi
+if [[ "$1" == clone ]]; then mkdir -p "${@: -1}"; fi
+exit 0
+''')
+        self.mock("sudo", 'printf "%s\\n" "$*" >> "$HOME/sudo-calls"; exit 0')
+        self.mock("make", "exit 0")
+        self.mock("cmake", "exit 0")
+        script = (f"source '{self.repo}/setup_scripts/setup.sh'\n"
+                  "DRY_RUN=false\ninstall_neovim_from_source\n")
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        backups = list((self.home / "repos").glob("neovim.broken-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "user-marker").read_text(), marker)
+        self.assertIn("clone --branch v0.11.0 --depth 1",
+                      (self.home / "git-calls").read_text())
+        self.assertTrue((self.home / "repos/neovim").is_dir())
+
+        # Browser-control clone: broken repo moves aside and reclones.
+        self.mock("pnpm", "exit 0")
+        self.mock("bun", '''
+if [[ "$1" == link ]]; then
+  mkdir -p "$HOME/.bun/bin"
+  printf '#!/usr/bin/env bash\\nexit 0\\n' > "$HOME/.bun/bin/browser-control"
+  chmod +x "$HOME/.bun/bin/browser-control"
+fi
+''')
+        script = (f"source '{self.repo}/setup_scripts/setup.sh'\n"
+                  "DRY_RUN=false\ninstall_browser_control\n")
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        backups = list((self.home / "repos").glob("browser-control.broken-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "user-marker").read_text(), marker)
+        self.assertIn("clone https://github.com/anomalyco/browser-control.git",
+                      (self.home / "git-calls").read_text())
+
+        # Heimdall clone: broken repo moves aside and reclones through gh.
+        self.heimdall_fixture()
+        self.mock("git", '''
+printf "%s\\n" "$*" >> "$HOME/git-calls"
+if [[ "$1" == -C && "$3" == rev-parse ]]; then exit 1; fi
+exit 0
+''')
+        script = (f"source '{self.repo}/setup_scripts/setup.sh'\n"
+                  "DRY_RUN=false\ninstall_heimdall\n")
+        result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                text=True, capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        backups = list((self.home / "repos").glob("heimdall.broken-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "user-marker").read_text(), marker)
+        self.assertIn("gh repo clone LucaMasin/heimdall",
+                      (self.home / "heimdall-calls").read_text())
+
+    def test_setup_non_git_clone_directories_are_refused_not_moved(self):
+        for name in ("neovim", "browser-control", "heimdall"):
+            repo = self.home / "repos" / name
+            repo.mkdir(parents=True)
+            (repo / "user-marker").write_text("keep\n")
+        self.mock("git", '''
+printf "%s\\n" "$*" >> "$HOME/git-calls"
+if [[ "$1" == ls-remote ]]; then printf "abc\\trefs/tags/v0.11.0\\n"; exit 0; fi
+if [[ "$1" == clone ]]; then mkdir -p "${@: -1}"; fi
+exit 0
+''')
+        self.mock("sudo", "exit 0")
+        for name, function in (("neovim", "install_neovim_from_source"),
+                               ("browser-control", "install_browser_control"),
+                               ("heimdall", "install_heimdall")):
+            with self.subTest(name=name):
+                if name == "heimdall":
+                    self.heimdall_fixture()
+                    self.mock("git", '''
+printf "%s\\n" "$*" >> "$HOME/git-calls"
+if [[ "$1" == clone ]]; then mkdir -p "${@: -1}"; fi
+exit 0
+''')
+                script = (f"source '{self.repo}/setup_scripts/setup.sh'\n"
+                          "DRY_RUN=false\n"
+                          f"if {function}; then exit 99; fi\n")
+                result = subprocess.run(["bash", "-c", script], env=self.env, cwd=self.base,
+                                        text=True, capture_output=True)
+                output = result.stdout + result.stderr
+                self.assertNotEqual(result.returncode, 99, output)
+                self.assertNotEqual(result.returncode, 0, output)
+                repo = self.home / "repos" / name
+                self.assertEqual((repo / "user-marker").read_text(), "keep\n")
+                self.assertEqual(list((self.home / "repos").glob(f"{name}.broken-*")), [])
 
 
 if __name__ == "__main__":

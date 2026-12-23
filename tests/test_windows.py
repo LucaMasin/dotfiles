@@ -206,6 +206,186 @@ class WindowsDeploymentTests(unittest.TestCase):
             default = subprocess.run(command, env=env, capture_output=True, text=True)
             self.assertIn("action=status", default.stdout)
 
+    def prepare_repo(self, root):
+        shutil.copytree(WINDOWS, root / "windows")
+        (root / ".config" / "opencode" / "commands").mkdir(parents=True)
+        (root / ".config" / "starship.toml").write_text("[conda]\nignore_base = true\n")
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+
+    def make_junction(self, link, target):
+        link.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                       check=True, capture_output=True, text=True)
+
+    def make_skill(self, base, name):
+        directory = base / ".agents" / "skills" / name
+        directory.mkdir(parents=True)
+        (directory / "SKILL.md").write_text(name)
+        return directory
+
+    def mock_gh_clone(self, temp, env):
+        installer = temp / "installer.ps1"
+        installer.write_text("Write-Host 'heimdall fake installer ran'\n")
+        (temp / "bin" / "gh.cmd").write_text(
+            "@echo off\r\n"
+            "if not \"%1\"==\"repo\" exit /b 0\r\n"
+            "if not \"%2\"==\"clone\" exit /b 0\r\n"
+            "mkdir \"%~4\\.git\" 2>nul\r\n"
+            "mkdir \"%~4\\scripts\" 2>nul\r\n"
+            "copy /Y \"%DOT_INSTALLER%\" \"%~4\\scripts\\install-windows.ps1\" >nul\r\n"
+            "exit /b 0\r\n"
+        )
+        env["DOT_INSTALLER"] = str(installer)
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
+    def test_setup_removes_stale_skill_junctions_and_keeps_user_links(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            root = temp / "repo"
+            home = temp / "home"
+            old = temp / "old"
+            self.prepare_repo(root)
+            self.make_skill(root, "kept")
+            excluded = self.make_skill(root, "excluded")
+            removed = self.make_skill(old, "removed")
+            skills = home / ".agents" / "skills"
+            skills.mkdir(parents=True)
+            self.make_junction(skills / "excluded", excluded)
+            self.make_junction(skills / "removed", removed)
+            user_skill = temp / "my-skills" / "mine"
+            user_skill.mkdir(parents=True)
+            self.make_junction(skills / "mine", user_skill)
+            sibling_skill = root / ".agents" / "skills-other" / "prefix"
+            sibling_skill.mkdir(parents=True)
+            self.make_junction(skills / "prefix", sibling_skill)
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                 str(root / "windows" / "setup.ps1"), "-SkipTools", "-HomeDir", str(home),
+                 "-ExcludeSkills", "excluded"],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertFalse(os.path.lexists(skills / "excluded"))
+            self.assertFalse(os.path.lexists(skills / "removed"))
+            self.assertTrue(removed.is_dir())
+            self.assertTrue(os.path.lexists(skills / "kept"))
+            self.assertTrue(os.path.lexists(skills / "mine"))
+            self.assertTrue(os.path.lexists(skills / "prefix"))
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
+    def test_setup_heimdall_failure_finishes_and_exits_nonzero(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            root = temp / "repo"
+            home = temp / "home"
+            self.prepare_repo(root)
+            (root / "windows" / "heimdall.ps1").write_text("throw 'simulated failure'\n")
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                 str(root / "windows" / "setup.ps1"), "-SkipTools", "-Heimdall",
+                 "-HomeDir", str(home)],
+                capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            output = result.stdout + result.stderr
+            self.assertIn("Heimdall was not installed", output)
+            self.assertIn("Done.", output)
+            self.assertTrue((home / ".local" / "bin" / "dot.cmd").is_file())
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
+    def test_dot_init_propagates_setup_failure_status(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            shutil.copy(WINDOWS / "dot.ps1", temp / "dot.ps1")
+            (temp / "setup.ps1").write_text("exit 4\n")
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                 str(temp / "dot.ps1"), "init"],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 4, result.stderr)
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
+    def test_upgrade_without_scoop_still_upgrades_heimdall(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            home = temp / "home"
+            env = self.heimdall_env(temp)
+            self.mock_gh_clone(temp, env)
+            env["USERPROFILE"] = str(home)
+            parts = [p for p in env["PATH"].split(os.pathsep)
+                     if p and not any((Path(p) / ("scoop" + ext)).exists()
+                                      for ext in ("", ".cmd", ".exe"))]
+            env["PATH"] = os.pathsep.join(parts)
+            checkout = home / "repos" / "heimdall"
+            checkout.mkdir(parents=True)
+            (checkout / "partial.txt").write_text("partial")
+            powershell = shutil.which("powershell.exe") or "powershell.exe"
+            wrapper = temp / "run-dot.ps1"
+            wrapper.write_text(
+                "function global:Get-Service {\n"
+                "    [CmdletBinding()] param([string]$Name)\n"
+                "    return [pscustomobject]@{ Name = $Name }\n"
+                "}\n"
+                f"& '{WINDOWS / 'dot.ps1'}' 'upgrade'\n"
+                "exit $LASTEXITCODE\n"
+            )
+            result = subprocess.run(
+                [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                 str(wrapper)], env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Scoop is not installed", result.stderr)
+            self.assertIn("move broken checkout", result.stdout)
+            self.assertIn("heimdall fake installer ran", result.stdout)
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
+    def test_upgrade_reports_missing_heimdall_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            home = temp / "home"
+            env = self.heimdall_env(temp)
+            env["USERPROFILE"] = str(home)
+            parts = [p for p in env["PATH"].split(os.pathsep)
+                     if p and not any((Path(p) / ("scoop" + ext)).exists()
+                                      for ext in ("", ".cmd", ".exe"))]
+            env["PATH"] = os.pathsep.join(parts)
+            powershell = shutil.which("powershell.exe") or "powershell.exe"
+            wrapper = temp / "run-dot.ps1"
+            wrapper.write_text(
+                "function global:Get-Service {\n"
+                "    [CmdletBinding()] param([string]$Name)\n"
+                "    return [pscustomobject]@{ Name = $Name }\n"
+                "}\n"
+                f"& '{WINDOWS / 'dot.ps1'}' 'upgrade'\n"
+                "exit $LASTEXITCODE\n"
+            )
+            result = subprocess.run(
+                [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                 str(wrapper)], env=env, capture_output=True, text=True)
+            output = result.stdout + result.stderr
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("skip: heimdall is not installed", output)
+            self.assertIn("heimdall service is installed", output)
+            self.assertIn("checkout", output)
+            self.assertIn("missing", output)
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
+    def test_heimdall_moves_broken_checkout_aside_and_reclones(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            home = temp / "home"
+            env = self.heimdall_env(temp)
+            self.mock_gh_clone(temp, env)
+            env["USERPROFILE"] = str(home)
+            checkout = home / "repos" / "heimdall"
+            checkout.mkdir(parents=True)
+            (checkout / "partial.txt").write_text("partial")
+            result = self.run_heimdall(env, "-HomeDir", str(home))
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn("move broken checkout", result.stdout)
+            self.assertIn("heimdall fake installer ran", result.stdout)
+            aside = list((home / "repos").glob("heimdall.broken-*"))
+            self.assertEqual(len(aside), 1)
+            self.assertEqual((aside[0] / "partial.txt").read_text(), "partial")
+            self.assertTrue((checkout / "scripts" / "install-windows.ps1").is_file())
+
     @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
     def test_heimdall_flag_is_rejected_by_upgrade(self):
         result = subprocess.run(["powershell.exe", "-NoProfile", "-File", str(WINDOWS / "dot.ps1"),

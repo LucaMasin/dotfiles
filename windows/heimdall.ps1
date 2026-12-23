@@ -46,13 +46,33 @@ foreach ($tool in @('git', 'go', 'gh')) {
     }
 }
 
-if (Test-Path -LiteralPath (Join-Path $Checkout '.git')) {
+$hasCheckout = Test-Path -LiteralPath (Join-Path $Checkout '.git')
+if ($hasCheckout -and -not $DryRun) {
+    # Windows PowerShell turns redirected stderr into a terminating error under 'Stop'.
+    $ErrorActionPreference = 'Continue'
+    git -C $Checkout rev-parse --verify HEAD *> $null
+    if ($LASTEXITCODE) { $hasCheckout = $false }
+    $ErrorActionPreference = 'Stop'
+}
+if ($hasCheckout) {
     Say "git -C $Checkout pull --ff-only"
     if (-not $DryRun) {
         git -C $Checkout pull --ff-only
         if ($LASTEXITCODE) { throw "git pull in $Checkout failed" }
     }
 } else {
+    # Only a half-made clone is moved. A folder without .git may hold the user's own files.
+    if (Test-Path -LiteralPath (Join-Path $Checkout '.git')) {
+        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        $aside = "$Checkout.broken-$stamp"
+        $suffix = 1
+        while (Test-Path -LiteralPath $aside) {
+            $aside = "$Checkout.broken-$stamp-$suffix"
+            $suffix++
+        }
+        Say "move broken checkout $Checkout aside to $aside"
+        if (-not $DryRun) { Move-Item -LiteralPath $Checkout -Destination $aside }
+    }
     if (-not $DryRun) {
         gh auth status *> $null
         if ($LASTEXITCODE) {

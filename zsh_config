@@ -4,37 +4,61 @@ export SHELL="${commands[zsh]:-/usr/bin/zsh}"
 ZINIT_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}/zinit/zinit.git"
 
 # Download Zinit, if it's not there yet
-if [ ! -d "$ZINIT_HOME" ]; then
-   mkdir -p "$(dirname $ZINIT_HOME)"
-   git clone https://github.com/zdharma-continuum/zinit.git "$ZINIT_HOME"
+zinit_ready=1
+if [ ! -f "$ZINIT_HOME/zinit.zsh" ]; then
+   if [ -e "$ZINIT_HOME" ]; then
+      backup="${ZINIT_HOME}.broken-$(date +%Y%m%d%H%M%S)-$$"
+      suffix=1
+      while [ -e "$backup" ]; do
+         backup="${ZINIT_HOME}.broken-$(date +%Y%m%d%H%M%S)-$$-$suffix"
+         suffix=$((suffix + 1))
+      done
+      if mv -- "$ZINIT_HOME" "$backup"; then
+         printf 'zinit: moved incomplete install to %s\n' "$backup" >&2
+      else
+         printf 'zinit: failed to move incomplete install aside; skipping zinit setup and plugins\n' >&2
+         zinit_ready=0
+      fi
+   fi
+   if [ "$zinit_ready" = 1 ]; then
+      mkdir -p -- "$(dirname -- "$ZINIT_HOME")"
+      if git clone https://github.com/zdharma-continuum/zinit.git "$ZINIT_HOME" && [ -f "$ZINIT_HOME/zinit.zsh" ]; then
+         :
+      else
+         printf 'zinit: failed to clone %s; skipping zinit setup and plugins\n' "$ZINIT_HOME" >&2
+         zinit_ready=0
+      fi
+   fi
 fi
 
-# Source/Load zinit
-source "${ZINIT_HOME}/zinit.zsh"
+if [ "$zinit_ready" = 1 ]; then
+   # Source/Load zinit
+   source "${ZINIT_HOME}/zinit.zsh"
 
-# Add in Starship
-zinit ice from"gh-r" as"command" atload'eval "$(starship init zsh)"'
-zinit load starship/starship
+   # Add in Starship
+   zinit ice from"gh-r" as"command" atload'eval "$(starship init zsh)"'
+   zinit load starship/starship
 
-# # Add in zsh plugins
-zinit light zsh-users/zsh-syntax-highlighting
-zinit light zsh-users/zsh-completions
-zinit light zsh-users/zsh-autosuggestions
-zinit light Aloxaf/fzf-tab
+   # # Add in zsh plugins
+   zinit light zsh-users/zsh-syntax-highlighting
+   zinit light zsh-users/zsh-completions
+   zinit light zsh-users/zsh-autosuggestions
+   zinit light Aloxaf/fzf-tab
 
-# Add in snippets
-# zinit snippet OMZP::git
-zinit snippet OMZP::sudo
-zinit snippet OMZP::archlinux
-# zinit snippet OMZP::aws
-# zinit snippet OMZP::kubectl
-# zinit snippet OMZP::kubectx
-zinit snippet OMZP::command-not-found
+   # Add in snippets
+   # zinit snippet OMZP::git
+   zinit snippet OMZP::sudo
+   zinit snippet OMZP::archlinux
+   # zinit snippet OMZP::aws
+   # zinit snippet OMZP::kubectl
+   # zinit snippet OMZP::kubectx
+   zinit snippet OMZP::command-not-found
+fi
 
 # Load completions
 autoload -Uz compinit && compinit
 
-zinit cdreplay -q
+[ "$zinit_ready" = 1 ] && zinit cdreplay -q
 
 # Keybindings
 bindkey -e

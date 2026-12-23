@@ -39,7 +39,20 @@ resolve_chrome() {
   return 1
 }
 
-if pgrep -f "user-data-dir=$profile_dir" >/dev/null 2>&1; then
+profile_running() {
+  local proc arg
+  for proc in /proc/[0-9]*/cmdline; do
+    [[ -r $proc ]] || continue
+    while IFS= read -r -d '' arg; do
+      if [[ $arg == "--user-data-dir=$profile_dir" ]]; then
+        return 0
+      fi
+    done <"$proc" 2>/dev/null || true
+  done
+  return 1
+}
+
+if profile_running; then
   printf 'automation Chromium already running (profile %s)\n' "$profile_dir"
   exit 0
 fi
@@ -92,5 +105,11 @@ fi
 # inherits the desktop session bus on this machine. The automation profile
 # needs no portals, so drop the bus and keep networking usable.
 nohup env -u DBUS_SESSION_BUS_ADDRESS "$chrome" "${chrome_flags[@]}" about:blank >"$log_file" 2>&1 &
+chrome_pid=$!
 disown
-printf 'automation Chromium started (pid %s, log %s)\n' "$!" "$log_file"
+sleep 0.5
+if ! kill -0 "$chrome_pid" 2>/dev/null; then
+  printf 'error: automation Chromium exited immediately (log %s)\n' "$log_file" >&2
+  exit 1
+fi
+printf 'automation Chromium started (pid %s, log %s)\n' "$chrome_pid" "$log_file"

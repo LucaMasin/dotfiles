@@ -3,8 +3,26 @@ import subprocess
 import os
 import sys
 import argparse
+import hashlib
+import json
+import re
 
 CONFIG_PATH = os.path.expanduser("~/scripts/.tsesh.folders")
+
+
+def _fail(message: str):
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+
+def _same_folder(a: str, b: str) -> bool:
+    return os.path.realpath(os.path.expanduser(a)) == os.path.realpath(
+        os.path.expanduser(b)
+    )
+
+
+def _inside_folder(path: str, folder: str) -> bool:
+    return Path(os.path.realpath(path)).is_relative_to(os.path.realpath(folder))
 
 
 def get_folders() -> list[str]:
@@ -29,34 +47,76 @@ def get_subfolders(folders: list[str]) -> list[str]:
     return list(subfolders_set)
 
 
-def run_tmux_session(folder: str):
-    folder = os.path.abspath(os.path.expanduser(folder))
-    folder_name = Path(folder).name
-    tmux_session_name = folder_name.replace(" ", "_").replace("-", "_")
-    session_exists = (
-        subprocess.run(
-            ["tmux", "has-session", "-t", tmux_session_name],
+def _tmux_list_sessions() -> list[tuple[str, str]]:
+    """Return (name, start folder) pairs. The start folder does not change on `cd`."""
+    try:
+        result = subprocess.run(
+            ["tmux", "list-sessions", "-F", "#{session_name}\t#{session_path}"],
             capture_output=True,
             text=True,
-        ).returncode
-        == 0
+        )
+    except FileNotFoundError:
+        _fail("tmux not found")
+    if result.returncode != 0:
+        detail = result.stderr.strip()
+        if "no server running" in detail or "error connecting" in detail:
+            return []
+        _fail(f"tmux list-sessions failed: {detail}")
+    return [tuple(line.split("\t", 1)) for line in result.stdout.splitlines() if line]
+
+
+def _ensure_tmux_session(folder: str) -> str:
+    base_name = re.sub(r"[ .:-]", "_", Path(folder).name or "root")
+    sessions = _tmux_list_sessions()
+    names = {name for name, _ in sessions}
+    for name, path in sessions:
+        ours = name == base_name or name.startswith(f"{base_name}-")
+        if ours and _same_folder(path, folder):
+            return name
+
+    session_name = base_name
+    if session_name in names:
+        # Another folder owns the readable name.
+        session_name = f"{base_name}-{hashlib.sha256(folder.encode()).hexdigest()[:8]}"
+    _run_tmux_client(
+        ["tmux", "new-session", "-d", "-s", session_name, "-c", folder],
+        capture_output=True,
     )
+    return session_name
+
+
+def _run_tmux_client(command: list[str], capture_output: bool):
+    try:
+        if capture_output:
+            result = subprocess.run(command, capture_output=True, text=True)
+        else:
+            # attach-session needs the terminal on stdout/stdin; only capture
+            # stderr so its failure message is still reported.
+            result = subprocess.run(command, stderr=subprocess.PIPE, text=True)
+    except FileNotFoundError:
+        _fail("tmux not found")
+    if result.returncode != 0:
+        detail = ((result.stderr or "") + (result.stdout or "")).strip()
+        _fail(
+            f"tmux {command[1]} failed: {detail}"
+            if detail
+            else f"tmux {command[1]} failed"
+        )
+
+
+def run_tmux_session(folder: str):
+    folder = os.path.abspath(os.path.expanduser(folder))
+    session_name = _ensure_tmux_session(folder)
+    target = f"={session_name}"
     if os.environ.get("TMUX"):
         # Inside tmux: switch the current client. Outside clients are
-        # untouched; create detached first so switch always has a target.
-        if not session_exists:
-            subprocess.run(
-                ["tmux", "new-session", "-d", "-s", tmux_session_name, "-c", folder]
-            )
-        subprocess.run(["tmux", "switch-client", "-t", tmux_session_name])
+        # untouched; the session was created detached so switch has a target.
+        _run_tmux_client(["tmux", "switch-client", "-t", target], capture_output=True)
     else:
         # Outside tmux: switch-client would silently act on the most
         # recently active client (rc 0) and never attach this terminal,
-        # so attach (or create attached) instead.
-        if session_exists:
-            subprocess.run(["tmux", "attach-session", "-t", tmux_session_name])
-        else:
-            subprocess.run(["tmux", "new-session", "-s", tmux_session_name, "-c", folder])
+        # so attach to the exact session instead.
+        _run_tmux_client(["tmux", "attach-session", "-t", target], capture_output=False)
 
 
 def _herdr_label(folder: str) -> str:
@@ -65,7 +125,55 @@ def _herdr_label(folder: str) -> str:
     return name.replace(" ", "_").replace(".", "_").replace("-", "_")
 
 
-def _herdr_find_workspace_id(label: str) -> str | None:
+def _herdr_entries(data, key: str):
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        if key in data:
+            return data[key]
+        result = data.get("result")
+        if isinstance(result, dict) and key in result:
+            return result[key]
+    return None
+
+
+def _herdr_workspace_matches_folder(ws: dict, workspace_id: str, folder: str) -> bool:
+    paths = []
+    for key in ("cwd", "path"):
+        value = ws.get(key)
+        if isinstance(value, str) and value:
+            paths.append(value)
+    worktree = ws.get("worktree")
+    if isinstance(worktree, dict):
+        value = worktree.get("checkout_path")
+        if isinstance(value, str) and value:
+            paths.append(value)
+    if paths:
+        return any(_same_folder(path, folder) for path in paths)
+
+    # Real workspace_list records have no cwd field; the workspace's panes do.
+    try:
+        result = subprocess.run(
+            ["herdr", "pane", "list", "--workspace", workspace_id],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        if result.returncode != 0 or not result.stdout.strip():
+            return False
+        panes = _herdr_entries(json.loads(result.stdout), "panes") or []
+    except Exception:
+        return False
+    for pane in panes:
+        if not isinstance(pane, dict):
+            continue
+        cwd = pane.get("cwd")
+        if isinstance(cwd, str) and cwd and _inside_folder(cwd, folder):
+            return True
+    return False
+
+
+def _herdr_find_workspace_id(label: str, folder: str | None = None) -> str | None:
     # `herdr workspace list` prints JSON even without a --json flag:
     # {"id": ..., "result": {"type": "workspace_list", "workspaces": [...]}}
     try:
@@ -74,27 +182,28 @@ def _herdr_find_workspace_id(label: str) -> str | None:
         )
         if result.returncode != 0 or not result.stdout.strip():
             return None
-        import json
-
-        data = json.loads(result.stdout)
-        candidates = []
-        if isinstance(data, dict):
-            if "workspaces" in data:
-                candidates = data["workspaces"]
-            elif isinstance(data.get("result"), dict) and "workspaces" in data["result"]:
-                candidates = data["result"]["workspaces"]
-            else:
-                return None
-        elif isinstance(data, list):
-            candidates = data
+        candidates = _herdr_entries(json.loads(result.stdout), "workspaces") or []
 
         for entry in candidates:
             if not isinstance(entry, dict):
                 continue
             # entry may be {label, workspace_id} or {workspace: {label, workspace_id}}
             ws = entry.get("workspace", entry)
-            if ws.get("label") == label:
-                return ws.get("workspace_id") or ws.get("id") or entry.get("workspace_id") or entry.get("id")
+            if ws.get("label") != label:
+                continue
+            workspace_id = (
+                ws.get("workspace_id")
+                or entry.get("workspace_id")
+                or ws.get("id")
+                or entry.get("id")
+            )
+            if not workspace_id:
+                continue
+            if folder is not None and not _herdr_workspace_matches_folder(
+                ws, workspace_id, folder
+            ):
+                continue
+            return workspace_id
     except Exception:
         return None
     return None
@@ -130,6 +239,7 @@ def _herdr_ensure_server():
 
 
 def run_herdr_workspace(folder: str):
+    folder = os.path.abspath(os.path.expanduser(folder))
     label = _herdr_label(folder)
     if subprocess.run(["which", "herdr"], capture_output=True).returncode != 0:
         print("herdr not found — install with: curl -fsSL https://herdr.dev/install.sh | sh", file=sys.stderr)
@@ -137,7 +247,7 @@ def run_herdr_workspace(folder: str):
 
     _herdr_ensure_server()
 
-    existing_id = _herdr_find_workspace_id(label)
+    existing_id = _herdr_find_workspace_id(label, folder)
 
     if existing_id:
         focused = subprocess.run(["herdr", "workspace", "focus", existing_id], capture_output=True, text=True)
@@ -148,16 +258,20 @@ def run_herdr_workspace(folder: str):
         # focus failed (maybe stale id) — fall through to create
 
     # create (focus makes UI jump inside herdr; outside it just creates)
-    create = subprocess.run(
-        ["herdr", "workspace", "create", "--cwd", folder, "--label", label, "--focus"],
-        capture_output=True,
-        text=True,
-    )
+    create_command = ["herdr", "workspace", "create", "--cwd", folder, "--label", label, "--focus"]
+    create = subprocess.run(create_command, capture_output=True, text=True)
     # if server raced and wasn't ready, ensure and retry once
     combined = (create.stdout or "") + (create.stderr or "")
     if create.returncode != 0 and "server_not_running" in combined:
         _herdr_ensure_server()
-        subprocess.run(["herdr", "workspace", "create", "--cwd", folder, "--label", label, "--focus"])
+        create = subprocess.run(create_command, capture_output=True, text=True)
+    if create.returncode != 0:
+        detail = ((create.stderr or "") + (create.stdout or "")).strip()
+        _fail(
+            f"herdr workspace create failed: {detail}"
+            if detail
+            else "herdr workspace create failed"
+        )
 
     if not os.environ.get("HERDR_PANE_ID") and not os.environ.get("HERDR_ENV") and sys.stdin.isatty() and sys.stdout.isatty():
         os.execvp("herdr", ["herdr"])

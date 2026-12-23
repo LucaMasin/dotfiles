@@ -13,6 +13,18 @@ die() {
   exit 1
 }
 
+move_broken_clone() {
+  local dir="$1" base backup suffix=0
+  base="${dir}.broken-$(date +%Y%m%d-%H%M%S)"
+  backup="$base"
+  while [[ -e $backup || -L $backup ]]; do
+    suffix=$((suffix + 1))
+    backup="$base-$suffix"
+  done
+  printf 'Moving broken clone %s to %s\n' "$dir" "$backup"
+  mv -- "$dir" "$backup"
+}
+
 detect_platform() {
   if command -v omarchy >/dev/null 2>&1; then
     printf 'omarchy\n'
@@ -126,9 +138,15 @@ main() {
   install_git "$platform"
 
   if [[ -d $DOTFILES_DIR/.git ]]; then
-    printf 'Updating dotfiles in %s\n' "$DOTFILES_DIR"
-    git -C "$DOTFILES_DIR" pull --ff-only
-  elif [[ -e $DOTFILES_DIR ]]; then
+    if git -C "$DOTFILES_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then
+      printf 'Updating dotfiles in %s\n' "$DOTFILES_DIR"
+      git -C "$DOTFILES_DIR" pull --ff-only
+    else
+      move_broken_clone "$DOTFILES_DIR"
+      printf 'Cloning dotfiles into %s\n' "$DOTFILES_DIR"
+      git clone "$REPO_URL" "$DOTFILES_DIR"
+    fi
+  elif [[ -e $DOTFILES_DIR || -L $DOTFILES_DIR ]]; then
     die "$DOTFILES_DIR exists but is not a git repository"
   else
     printf 'Cloning dotfiles into %s\n' "$DOTFILES_DIR"

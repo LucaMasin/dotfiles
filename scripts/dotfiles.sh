@@ -8,11 +8,19 @@ BACKUP_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-backup"
 BACKUP_DIR=""
 DRY_RUN=false
 FORCE_DISABLED=false
-DEFAULT_CONFIGS=(zsh nvim tmux herdr scripts agents opencode opencode-commands starship git)
+DEFAULT_CONFIGS=(zsh nvim tmux herdr scripts agents opencode opencode-commands opencode-rules starship git)
 
 die() {
   printf 'error: %s\n' "$*" >&2
   exit 1
+}
+
+path_is_foreign_for_clone() {
+  local dir="$1"
+  [[ -e $dir || -L $dir ]] || return 1
+  [[ -d $dir ]] || return 0
+  [[ -e $dir/.git || -L $dir/.git ]] && return 1
+  [[ -n $(ls -A -- "$dir" 2>/dev/null) ]]
 }
 
 usage() {
@@ -261,15 +269,47 @@ install_source() {
   printf 'Updated %s with %s sources\n' "$target" "$PACKAGE_NAME"
 }
 
+move_broken_clone() {
+  local dir="$1" base backup suffix=0
+  base="${dir}.broken-$(date +%Y%m%d-%H%M%S)"
+  backup="$base"
+  while [[ -e $backup || -L $backup ]]; do
+    suffix=$((suffix + 1))
+    backup="$base-$suffix"
+  done
+  printf 'Moving broken clone %s to %s\n' "$dir" "$backup"
+  run mv -- "$dir" "$backup"
+}
+
+tpm_clone_healthy() {
+  local tpm_dir="$1"
+  [[ -e $tpm_dir/.git ]] || return 1
+  git -C "$tpm_dir" rev-parse --verify HEAD >/dev/null 2>&1 || return 1
+  [[ -f $tpm_dir/bin/install_plugins ]]
+}
+
 configure_tmux_plugins() {
   local tpm_dir="$HOME/.config/tmux/plugins/tpm"
+  local clone_needed=false
 
-  if [[ -d $tpm_dir ]]; then
-    printf 'Tmux Plugin Manager already installed: %s\n' "$tpm_dir"
+  if path_is_foreign_for_clone "$tpm_dir"; then
+    die "$tpm_dir exists but is not a git clone; refusing to replace it"
+  fi
+  if [[ -e $tpm_dir/.git || -L $tpm_dir/.git ]]; then
+    if ! tpm_clone_healthy "$tpm_dir"; then
+      move_broken_clone "$tpm_dir"
+      clone_needed=true
+    fi
   else
+    clone_needed=true
+  fi
+
+  if [[ $clone_needed == true ]]; then
     printf 'Installing Tmux Plugin Manager: %s\n' "$tpm_dir"
     run mkdir -p "$(dirname -- "$tpm_dir")"
     run git clone https://github.com/tmux-plugins/tpm "$tpm_dir"
+  else
+    printf 'Tmux Plugin Manager already installed: %s\n' "$tpm_dir"
   fi
 
   if [[ $DRY_RUN == true ]]; then

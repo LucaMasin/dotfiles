@@ -2,6 +2,8 @@
 
 > The v2 shared background service can be published directly instead. See [OpenCode v2 remote access](opencode-remote-access.md). Both use tailnet HTTPS port 443, so use one or the other on a machine.
 
+`enable` checks HTTPS 443 first and changes nothing if another Serve handler uses it. `disable` stops the service and leaves another handler in place.
+
 This service is optional per machine. `dot init` already installs Tailscale and enables `tailscaled`. Log in before enabling the service (include `--ssh` so Tailscale SSH is advertised too; grant access in the admin console under Access controls):
 
 ```bash

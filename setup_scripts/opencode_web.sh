@@ -61,6 +61,7 @@ tailnet_url() {
 
 write_env_file() {
   local password password_count password_line password_value
+  local env_dir tmp_file
 
   [[ ! -L $ENV_FILE ]] || die "$ENV_FILE is a symlink; refusing to use it for credentials"
   if [[ -f $ENV_FILE ]]; then
@@ -78,7 +79,8 @@ write_env_file() {
     return 0
   fi
 
-  run mkdir -p "$(dirname -- "$ENV_FILE")"
+  env_dir="$(dirname -- "$ENV_FILE")"
+  run mkdir -p "$env_dir"
   if [[ $DRY_RUN == true ]]; then
     printf 'dry-run: write %s with a random OPENCODE_SERVER_PASSWORD\n' "$ENV_FILE"
     return 0
@@ -89,12 +91,29 @@ write_env_file() {
   else
     password="$(set +o pipefail; LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 64)"
   fi
-  if ! (umask 077; set -o noclobber; {
+  tmp_file="$(umask 077; mktemp "$env_dir/.server.env.XXXXXX")" ||
+    die "could not create a temporary file for $ENV_FILE"
+  trap "rm -f -- $(printf '%q' "$tmp_file")" EXIT
+  if ! {
     printf 'OPENCODE_SERVER_USERNAME=opencode\n'
     printf 'OPENCODE_SERVER_PASSWORD=%s\n' "$password"
-  } >"$ENV_FILE"); then
+  } >"$tmp_file"; then
+    rm -f -- "$tmp_file"
+    trap - EXIT
+    die "could not write a temporary file for $ENV_FILE"
+  fi
+  chmod 600 "$tmp_file"
+  if ! mv -n -- "$tmp_file" "$ENV_FILE"; then
+    rm -f -- "$tmp_file"
+    trap - EXIT
     die "could not securely create $ENV_FILE"
   fi
+  if [[ -e $tmp_file ]]; then
+    rm -f -- "$tmp_file"
+    trap - EXIT
+    die "$ENV_FILE appeared while writing; refusing to overwrite it"
+  fi
+  trap - EXIT
   chmod 600 "$ENV_FILE"
   printf 'Wrote %s with a generated password (mode 600)\n' "$ENV_FILE"
 }
@@ -147,6 +166,17 @@ remove_serve_endpoint() {
     fi
   else
     printf 'No Tailscale Serve root endpoint is configured on HTTPS %s\n' "$https_port"
+  fi
+}
+
+check_serve_available() {
+  local handler status url
+
+  status="$(serve_status)"
+  url="https://$(tailnet_url)"
+  handler="$(root_handler "$status" "$url")"
+  if [[ -n $handler && $handler != "|-- / proxy $SERVE_TARGET" && $handler != "|-- / proxy $LEGACY_V1_TARGET" ]]; then
+    die "Tailscale Serve on HTTPS $SERVE_PORT already has a root handler; refusing to replace it"
   fi
 }
 
@@ -211,6 +241,7 @@ cleanup_legacy() {
 
 cmd_enable() {
   require_cmds opencode tailscale systemctl loginctl timeout id
+  check_serve_available
   write_env_file
   cleanup_legacy
   install_unit
@@ -222,7 +253,7 @@ cmd_enable() {
 
 cmd_disable() {
   require_cmds tailscale systemctl
-  remove_serve_endpoint "$SERVE_PORT" "$SERVE_TARGET"
+  remove_serve_endpoint "$SERVE_PORT" "$SERVE_TARGET" true
   remove_serve_endpoint "$LEGACY_V2_PORT" "$SERVE_TARGET" true
   run systemctl --user disable --now "$UNIT_NAME"
   if [[ $DRY_RUN == true ]]; then

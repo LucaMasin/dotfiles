@@ -400,11 +400,19 @@ Say ("skills: {0} linked or fixed, {1} already current" -f $linked.Count, ($skil
 if ($linked) { Say ("  changed: " + ($linked -join ', ')) }
 
 # Remove junctions this repo created for skills that are gone or now excluded.
+# A link into another folder counts only if that folder is gone or is a checkout of this repo.
 if (Test-Path -LiteralPath $skillsTarget) {
     foreach ($entry in Get-ChildItem -LiteralPath $skillsTarget -Force) {
         if (-not (Test-Reparse $entry) -or ($wanted -contains $entry.Name)) { continue }
         $target = Get-LinkTarget $entry
-        if ($target -and $target.StartsWith($skillsSource, [StringComparison]::OrdinalIgnoreCase)) {
+        $inThisCheckout = $target -and $target.StartsWith($skillsSource + '\', [StringComparison]::OrdinalIgnoreCase)
+        $oldSuffix = "\.agents\skills\$($entry.Name)"
+        $inOldCheckout = $false
+        if ($target -and $target.EndsWith($oldSuffix, [StringComparison]::OrdinalIgnoreCase) -and $target.Length -gt $oldSuffix.Length) {
+            $oldRoot = $target.Substring(0, $target.Length - $oldSuffix.Length)
+            $inOldCheckout = (-not (Test-Path -LiteralPath $target)) -or (Test-Path -LiteralPath (Join-Path $oldRoot 'dotfiles-manifest.conf'))
+        }
+        if ($inThisCheckout -or $inOldCheckout) {
             Say "remove stale skill link $($entry.FullName)"
             if (-not $DryRun) { [IO.Directory]::Delete($entry.FullName, $false) }
         }
@@ -421,7 +429,8 @@ if (Set-Junction $commandsLink $commandsSource) {
 }
 
 # Managed Windows note for both agents.
-$note = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'agent-notes.md'))
+$rules = [IO.File]::ReadAllText((Join-Path $RepoRoot '.config\opencode\AGENTS.md'))
+$note = $rules.Trim() + "`n`n" + [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'agent-notes.md'))
 Update-ManagedBlock (Join-Path $HomeDir '.codex\AGENTS.md') $note
 Update-ManagedBlock (Join-Path $HomeDir '.config\opencode\AGENTS.md') $note
 
@@ -435,10 +444,12 @@ if (-not $gitBash) {
     Write-Warning 'Git Bash not found under Program Files or LOCALAPPDATA\Programs\Git; shell-script skills (show-me-your-work, poteto-mode) need it'
 }
 
+$heimdallFailed = $false
 if ($Heimdall) {
     try {
         & (Join-Path $PSScriptRoot 'heimdall.ps1') -DryRun:$DryRun -HomeDir $HomeDir
     } catch {
+        $heimdallFailed = $true
         Write-Warning "Heimdall was not installed: $($_.Exception.Message)"
     }
 }
@@ -446,3 +457,5 @@ if ($Heimdall) {
 Write-Host ''
 Write-Host 'Done. Open a new terminal for PATH changes, then restart OpenCode Desktop and Codex.'
 Write-Host 'In Codex, run /skills to confirm the skills are visible.'
+if ($heimdallFailed) { exit 1 }
+exit 0

@@ -14,7 +14,7 @@ HEIMDALL_REPOSITORY="LucaMasin/heimdall"
 HEIMDALL_DIR="$HOME/repos/heimdall"
 # Mirrors scripts/dotfiles.sh DEFAULT_CONFIGS so platform mixins below can
 # append machine-specific configs; tests assert both lists stay in sync.
-DEFAULT_SETUP_CONFIGS=(zsh nvim tmux herdr scripts agents opencode opencode-commands starship git)
+DEFAULT_SETUP_CONFIGS=(zsh nvim tmux herdr scripts agents opencode opencode-commands opencode-rules starship git)
 # Obsidian ships Linux ARM64 only as an AppImage; the repo launcher
 # executes this exact filename, so bump it together with .local/bin/obsidian.
 OBSIDIAN_VERSION="1.14.4"
@@ -180,6 +180,32 @@ optional_step() {
   fi
 }
 
+path_is_foreign_for_clone() {
+  local dir="$1"
+  [[ -e $dir || -L $dir ]] || return 1
+  [[ -d $dir ]] || return 0
+  [[ -e $dir/.git || -L $dir/.git ]] && return 1
+  [[ -n $(ls -A -- "$dir" 2>/dev/null) ]]
+}
+
+git_clone_healthy() {
+  local dir="$1"
+  [[ -e $dir/.git || -L $dir/.git ]] || return 1
+  git -C "$dir" rev-parse --verify HEAD >/dev/null 2>&1
+}
+
+move_broken_clone() {
+  local dir="$1" base backup suffix=0
+  base="${dir}.broken-$(date +%Y%m%d-%H%M%S)"
+  backup="$base"
+  while [[ -e $backup || -L $backup ]]; do
+    suffix=$((suffix + 1))
+    backup="$base-$suffix"
+  done
+  printf 'Moving broken clone %s to %s\n' "$dir" "$backup"
+  run mv -- "$dir" "$backup"
+}
+
 detect_platform() {
   if command -v omarchy >/dev/null 2>&1; then
     printf 'omarchy\n'
@@ -324,7 +350,13 @@ install_neovim_from_source() {
   printf 'Using Neovim %s\n' "$tag"
 
   mkdir -p -- "$HOME/repos"
-  if [[ -d $repo_dir/.git ]]; then
+  if path_is_foreign_for_clone "$repo_dir"; then
+    die "$repo_dir exists but is not a git repository; refusing to replace it"
+  fi
+  if [[ -e $repo_dir/.git || -L $repo_dir/.git ]] && ! git_clone_healthy "$repo_dir"; then
+    move_broken_clone "$repo_dir"
+  fi
+  if [[ -e $repo_dir/.git || -L $repo_dir/.git ]]; then
     git -C "$repo_dir" fetch --force --tags origin
     git -C "$repo_dir" checkout --detach "$tag"
   else
@@ -545,8 +577,20 @@ install_browser_control() {
   ensure_bun
 
   local repo_dir="$HOME/repos/browser-control"
+  local clone_needed=false
   run mkdir -p -- "$HOME/repos"
-  if [[ ! -d $repo_dir/.git ]]; then
+  if path_is_foreign_for_clone "$repo_dir"; then
+    die "$repo_dir exists but is not a git repository; refusing to replace it"
+  fi
+  if [[ -e $repo_dir/.git || -L $repo_dir/.git ]]; then
+    if ! git_clone_healthy "$repo_dir"; then
+      move_broken_clone "$repo_dir"
+      clone_needed=true
+    fi
+  else
+    clone_needed=true
+  fi
+  if [[ $clone_needed == true ]]; then
     run_shell 'clone browser-control repo' "git clone https://github.com/anomalyco/browser-control.git '$repo_dir'"
   else
     run_shell 'update browser-control repo' "git -C '$repo_dir' pull --ff-only"
@@ -612,10 +656,24 @@ install_heimdall() {
   printf 'Installing heimdall agent\n'
   heimdall_prerequisites || return 0
 
-  if [[ ! -d $HEIMDALL_DIR/.git ]]; then
+  local clone_needed=false
+  if path_is_foreign_for_clone "$HEIMDALL_DIR"; then
+    die "$HEIMDALL_DIR exists but is not a git repository; refusing to replace it"
+  fi
+  if [[ -e $HEIMDALL_DIR/.git || -L $HEIMDALL_DIR/.git ]]; then
+    if ! git_clone_healthy "$HEIMDALL_DIR"; then
+      clone_needed=true
+    fi
+  else
+    clone_needed=true
+  fi
+  if [[ $clone_needed == true ]]; then
     if [[ $DRY_RUN == false ]] && { ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; }; then
       printf 'heimdall: gh is not authenticated (the repo is private); run `gh auth login`, then rerun dot init\n'
       return 0
+    fi
+    if [[ -e $HEIMDALL_DIR/.git || -L $HEIMDALL_DIR/.git ]]; then
+      move_broken_clone "$HEIMDALL_DIR"
     fi
     run mkdir -p -- "$HOME/repos"
     run_shell 'clone heimdall repo' "gh repo clone '$HEIMDALL_REPOSITORY' '$HEIMDALL_DIR'"
@@ -731,11 +789,39 @@ add_platform_configs() {
 configure_systemd_resolved() {
   local stub=/run/systemd/resolve/stub-resolv.conf
   local changed=false
+  local dropin="${DOTFILES_RESOLVED_DROPIN:-/etc/systemd/resolved.conf.d/99-dotfiles.conf}"
+  local applied_marker="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/resolved-config-applied"
+  local desired=$'[Resolve]\nMulticastDNS=no\nLLMNR=no\n'
+  local desired_check="${desired}x"
+  local applied=""
+  local differs=false needs_restart=false
 
   run sudo systemctl enable --now systemd-resolved
   # avahi already answers mDNS on 5353; keep resolved out of it.
-  run_shell 'configure systemd-resolved to leave mDNS to avahi' \
-    "[[ -f /etc/systemd/resolved.conf.d/99-dotfiles.conf ]] || { sudo mkdir -p /etc/systemd/resolved.conf.d && printf '[Resolve]\nMulticastDNS=no\nLLMNR=no\n' | sudo tee /etc/systemd/resolved.conf.d/99-dotfiles.conf >/dev/null && sudo systemctl restart systemd-resolved; }"
+  if [[ ! -f $dropin ]] || [[ "$(cat -- "$dropin" 2>/dev/null; printf x)" != "$desired_check" ]]; then
+    differs=true
+  fi
+  [[ ! -f $applied_marker ]] || applied="$(cat -- "$applied_marker" 2>/dev/null; printf x)"
+  if [[ $differs == true || $applied != "$desired_check" ]]; then
+    needs_restart=true
+  fi
+  if [[ $DRY_RUN == true ]]; then
+    if [[ $differs == true ]]; then
+      printf 'dry-run: write systemd-resolved drop-in %s and restart systemd-resolved\n' "$dropin"
+    elif [[ $needs_restart == true ]]; then
+      printf 'dry-run: restart systemd-resolved after applying %s\n' "$dropin"
+    fi
+  else
+    if [[ $differs == true ]]; then
+      run sudo mkdir -p -- "$(dirname -- "$dropin")"
+      printf '%s' "$desired" | run sudo tee "$dropin" >/dev/null
+    fi
+    if [[ $needs_restart == true ]]; then
+      run sudo systemctl restart systemd-resolved
+      mkdir -p -- "$(dirname -- "$applied_marker")"
+      printf '%s' "$desired" >"$applied_marker"
+    fi
+  fi
 
   if [[ $(readlink -f /etc/resolv.conf 2>/dev/null) != "$stub" ]]; then
     changed=true
@@ -895,6 +981,7 @@ configure_cleanup_timer() {
     printf 'dry-run: systemctl --user enable --now %s\n' "$timer"
   elif ! systemctl --user enable --now "$timer"; then
     printf 'warning: could not enable %s; run systemctl --user enable --now %s manually\n' "$timer" "$timer" >&2
+    FAILED_STEPS+=('enable dotfiles-cleanup.timer')
     return 0
   fi
 
@@ -910,6 +997,7 @@ configure_cleanup_timer() {
     printf 'dry-run: sudo loginctl enable-linger %s\n' "$user"
   elif ! sudo loginctl enable-linger "$user"; then
     printf 'warning: could not enable lingering; %s runs only while %s is logged in\n' "$timer" "$user" >&2
+    FAILED_STEPS+=('enable systemd lingering')
   fi
 }
 
