@@ -1,0 +1,26 @@
+{
+  "comment": "Where each vendored skill comes from. Every directory in skills/ that is not listed under 'others' belongs to pstack. tests/test_contracts.py checks this file. Sync with the update-skills skill. After a sync, and only then, run: python3 tests/test_contracts.py --record-skills. Omarchy and GPUI skills are deliberately not global.",
+  "pstack": {
+    "source": "https://github.com/backnotprop/pstack",
+    "pin": "8dc8b6a",
+    "version": "0.15.51",
+    "count": 60,
+    "after_update": "Reconcile .agents/pstack-models.md with the setup-pstack role list and migration rules."
+  },
+  "others": {
+    "handoff": "dmmulroy/.dotfiles home/.agents/skills at f54c514",
+    "show-me": "dmmulroy/.dotfiles home/.agents/skills at f54c514",
+    "research": "dmmulroy (copied in d191f87/33ad0fc, deleted upstream: keep the local copy). mattpocock/skills has a different skill of this name.",
+    "code-review": "dmmulroy (copied in d191f87/33ad0fc, deleted upstream: keep the local copy). mattpocock/skills has a different skill of this name.",
+    "writing-for-agents": "mattpocock/skills, byte-identical. Not dmmulroy's copy, which adds disable-model-invocation and would stop automatic loading.",
+    "find-skills": "vercel-labs/skills via the skills CLI (.skill-lock.json)",
+    "frontend-design": "anthropics/skills via the skills CLI (.skill-lock.json)",
+    "skill-creator": "anthropics/skills via the skills CLI (.skill-lock.json)",
+    "impeccable": "pbakaus/impeccable 4.13.20, engine 0.1.55. Refresh: npx impeccable@<version> install --providers=opencode --scope=project --no-hooks -y in an empty scratch dir, rsync here without scripts/bin/ (the launcher downloads the binary). The installer fetches the latest skill whatever CLI version you ask for, so check local edits against the matching upstream commit of .opencode/skills/impeccable. Its command wrapper is .config/opencode/commands/impeccable.md. Hooks are not installed.",
+    "biochemdraw": "LucaMasin/biochemdraw (private, upstream). Refresh with ~/python/biochemdraw/scripts/sync-skill.sh. Needs the biochemdraw CLI (uv tool install from that repo).",
+    "browser-control": "Output of `browser-control skill` from the built CLI in ~/repos/browser-control. Upstream moved to Browse and is unmaintained.",
+    "datastar": "authored in this repo",
+    "update-skills": "authored in this repo",
+    "uv": "authored in this repo"
+  }
+}

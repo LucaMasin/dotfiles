@@ -39,7 +39,8 @@ Examples:
   dot doctor
   dot cleanup --dry-run
 
-Default configs: zsh nvim tmux herdr scripts agents opencode starship.
+Default configs: zsh nvim tmux herdr scripts agents opencode opencode-commands
+opencode-rules starship git.
 Applying tmux also installs TPM and its plugins.
 Reference: docs/commands.md
 EOF
@@ -109,7 +110,7 @@ _dot_complete() {
     case "$command" in
       apply) words="all $(dot list --names) --dry-run --force-disabled --help" ;;
       update) words="all $(dot list --names) --dry-run --skip-pull --configs --help" ;;
-      upgrade) words='opencode pi claude codex herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help' ;;
+      upgrade) words='npm pnpm apt opencode pi claude codex herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help' ;;
       init) words='--dry-run --platform --desktop --configs --skip-packages --help' ;;
       cleanup) words='--dry-run --help' ;;
       link|unlink) words='--dry-run --help' ;;
@@ -142,7 +143,7 @@ _dot_complete() {
         [[ $words[2] != apply ]] || compadd -- --force-disabled
         [[ $words[2] != update ]] || compadd -- --skip-pull --configs
         ;;
-      upgrade) compadd -- opencode pi claude codex herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help ;;
+      upgrade) compadd -- npm pnpm apt opencode pi claude codex herdr starship zoxide uv tokei browser-control heimdall neovim --with --dry-run --help ;;
       init) compadd -- --dry-run --platform --desktop --configs --skip-packages --help ;;
       cleanup) compadd -- --dry-run --help ;;
       link|unlink) compadd -- --dry-run --help ;;

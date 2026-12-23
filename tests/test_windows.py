@@ -48,7 +48,7 @@ class WindowsDeploymentTests(unittest.TestCase):
 
     def test_agent_notes_cover_script_launchers(self):
         notes = (WINDOWS / "agent-notes.md").read_text()
-        for needle in ("statechart.ts", "watch-pr", "check-plan.mjs", "impeccable.cmd", "uv run python", "Git Bash"):
+        for needle in ("statechart.ts", "watch-pr", "impeccable.cmd", "uv run python", "Git Bash"):
             self.assertIn(needle, notes)
 
     @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")

@@ -7,7 +7,6 @@ This machine runs Windows, and the installed skills were written for Linux. Adju
 - Shebangs and `/bin/sh` launchers do not run here. Start skill scripts with their interpreter, where `<skill>` is `$HOME\.agents\skills\<name>`:
   - statechart: `node <skill>\scripts\statechart.ts <args>`
   - poteto-mode watch-pr: `bun <skill>\scripts\watch-pr\watch-pr <args>`
-  - poteto-mode check-plan: `node <skill>\scripts\check-plan.mjs <plan.md>`
   - impeccable: `<skill>\scripts\impeccable.cmd <args>`
   - skill-creator: `uv run python <script>`
 - statechart installs Java and TLC with mise on first run and needs the network.
