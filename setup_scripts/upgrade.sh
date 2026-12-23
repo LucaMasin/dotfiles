@@ -64,7 +64,7 @@ upgrade_browser_control() {
   ensure_pnpm
   ensure_bun
   run_shell 'update browser-control repo' "git -C '$repo_dir' pull --ff-only"
-  run_shell 'install browser-control dependencies' "(cd '$repo_dir' && pnpm install)"
+  run_shell 'install browser-control dependencies' "(cd '$repo_dir' && pnpm_config_update_notifier=false pnpm install)"
   run_shell 'build browser-control' "(cd '$repo_dir' && pnpm build)"
   run_shell 'link browser-control globally' "(cd '$repo_dir' && bun link)"
   hash -r 2>/dev/null || true
