@@ -5,7 +5,7 @@ description: Draw biochemical molecules (metabolites, nucleosides, cofactors, su
 
 # biochemdraw
 
-Run from `~/python/biochemdraw` with `uv run biochemdraw <command> --json`. Read the JSON. Keys: `ok`, `outputs` (file paths, the preview PNG is the output name with `.png`), `molecules` (with `ids`, `source`, `smiles`, `charge_state`, `warnings`), and for `compare` the `core` SMARTS and `core_atoms` (one atom-index list per molecule, in query order).
+First look for the biochemdraw MCP tools (`resolve_molecule`, `draw`, `compare`, `reaction`). They are often not listed by name: search the deferred tool or Code Mode catalog for `biochemdraw`. If they exist, draw with them and follow [MCP tools](#mcp-tools). Only when that search finds nothing, run from the biochemdraw checkout (default `~/python/biochemdraw`) with `uv run biochemdraw <command> --json`. Read the JSON. Keys: `ok`, `outputs` (file paths, the preview PNG is the output name with `.png`), `molecules` (with `ids`, `source`, `smiles`, `charge_state`, `warnings`), and for `compare` the `core` SMARTS and `core_atoms` (one atom-index list per molecule, in query order).
 
 ## Steps
 
@@ -31,6 +31,7 @@ Run from `~/python/biochemdraw` with `uv run biochemdraw <command> --json`. Read
 - Prefer IDs: `CHEBI:<n>`, `CID:<n>`, KEGG `C00022`. Use `smiles:<SMILES>` for exact control, or a `.mol` path.
 - An ambiguous name stops with a candidate list. Choose an ID, or pass `--first` to take the top ChEBI hit.
 - Lookup order is ChEBI, PubChem, then OPSIN for systematic names (needs Java and `biochemdraw setup opsin` once). Each fallback adds a warning.
+- "ChEBI was unavailable" means an outage, so retry later if the exact ChEBI species matters. A `CHEBI:` ID whose name states a charge, such as diphosphate(3−), is drawn as given.
 - Labels show the text you typed.
 - A name that falls back to PubChem is usually fine. Retry with a `CHEBI:` ID only if the SMILES looks wrong.
 
@@ -81,8 +82,19 @@ Use `--orient-sugar` (Python: `orient_sugar=True`) to keep the skeletal drawing 
 - `--style iupac|presentation` changes the scale and color. The default `acs1996` suits journal figures.
 - `--neutral` keeps the uncharged form. The default is the estimated pH 7.3 form, and rule-based ionization warns whenever it changes a charge (neutral molecules such as nicotinamide have no warning), so pass `smiles:` with explicit charges when the exact species matters. The pH 7.3 default is right for physiological figures, and `--neutral` skips ionization. Report the warnings either way.
 - `--text-as-text` writes real `<text>` for editing in Inkscape or Illustrator.
-- Reactions: `--cofactors-on-arrow` moves ATP, NADH, H2O and similar to text on the arrow, `--enzyme "<name>"` labels the arrow, `--align-main` lines up the first substrate with the first product.
+- Reactions: `--cofactors-on-arrow` moves ATP, NADH, H2O, PRPP, L-glutamine, L-glutamate and similar to text on the arrow (`--keep NAME` draws one anyway), `--enzyme "<name>"` labels the arrow, `--align-main` lines up the first substrate with the first product.
 - Output extension picks the format: `.svg` or `.pdf`. Add `--opaque` for a white background.
+
+## MCP tools
+
+The steps, input forms, alignment and projection rules above apply. CLI flags are tool arguments with underscores (`--orient-sugar` is `orient_sugar`). The differences:
+
+- `resolve_molecule` is step 1. `grid` is `compare` with `align=null`.
+- Each drawing returns JSON (`outputs`, `molecules`, `warnings`) and the PNG preview, so step 4 is looking at the returned image.
+- Pass `output` as an absolute `.svg` or `.pdf` path whenever the user keeps the file. Without it the figure lands in a temporary directory. Existing files, including the `.png` beside `output`, are overwritten.
+- `opaque` defaults to true (the CLI defaults to transparent).
+- `include_svg=true` returns the SVG text, for when you cannot read the server's files.
+- Use the CLI for `--split`, `layout save` and `setup opsin`.
 
 ## From Python or a notebook
 
